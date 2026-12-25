@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fiction Studio</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header id="topbar">
+  <div class="brand" title="Fiction Studio — fictiontools branch">
+    <span class="brand-mark">FS</span> Fiction Studio
+  </div>
+  <nav id="tabs">
+    <button class="tab active" data-tab="storyboard">ABCDE Storyboard</button>
+    <button class="tab" data-tab="characters">Characters</button>
+    <button class="tab" data-tab="places">Places</button>
+    <button class="tab" data-tab="themes">Themes</button>
+  </nav>
+  <div class="topbar-right">
+    <span id="saveState" class="save-state"></span>
+    <button id="btnSettings" class="icon-btn" title="Settings">⚙</button>
+  </div>
+</header>
+
+<div id="layout">
+  <!-- Left rail: character selection -->
+  <aside id="rail">
+    <div class="rail-head">
+      <input id="charSearch" type="search" placeholder="Search characters…" autocomplete="off">
+      <button id="btnNewChar" class="primary-btn" title="New character">+ New</button>
+    </div>
+    <ul id="charList"></ul>
+    <div class="rail-foot" id="railFoot"></div>
+  </aside>
+
+  <!-- Main content -->
+  <main id="main">
+
+    <!-- ======= ABCDE Storyboard ======= -->
+    <section id="pane-storyboard" class="pane active">
+      <div class="pane-head">
+        <h1>ABCDE Storyboard</h1>
+        <div class="pane-tools">
+          <span class="hint">Drag cards to reorder · click a card to fill its ABDCE</span>
+          <button id="btnNewChapter" class="primary-btn">+ New chapter</button>
+        </div>
+      </div>
+      <div id="chapterBoard" class="board"></div>
+      <div id="boardEmpty" class="empty hidden">
+        No chapters yet. Add your first chapter card, then drag to order and click it to fill out its five beats.
+      </div>
+    </section>
+
+    <!-- ======= Characters ======= -->
+    <section id="pane-characters" class="pane">
+      <div class="pane-head">
+        <h1>Character Sketch</h1>
+        <div class="pane-tools">
+          <button id="btnDraftChar" class="ai-btn" title="Draft the whole sketch with the local LLM">✨ Draft sketch</button>
+          <button id="btnDeleteChar" class="danger-btn hidden">Delete</button>
+        </div>
+      </div>
+      <div id="charEmpty" class="empty">
+        Select a character on the left, or create one with <b>+ New</b>.
+      </div>
+      <form id="charForm" class="sketch hidden"></form>
+    </section>
+
+    <!-- ======= Places ======= -->
+    <section id="pane-places" class="pane">
+      <div class="pane-head">
+        <h1>Places</h1>
+        <div class="pane-tools">
+          <span class="hint">Pick a place below, or add one</span>
+          <button id="btnNewPlace" class="primary-btn">+ New place</button>
+        </div>
+      </div>
+      <div class="split">
+        <ul id="placeList" class="entity-list"></ul>
+        <form id="placeForm" class="sketch hidden"></form>
+      </div>
+    </section>
+
+    <!-- ======= Themes ======= -->
+    <section id="pane-themes" class="pane">
+      <div class="pane-head">
+        <h1>Themes</h1>
+        <div class="pane-tools">
+          <span class="hint">Categorize theme elements, then link where they appear</span>
+          <button id="btnNewTheme" class="primary-btn">+ New theme</button>
+        </div>
+      </div>
+      <div class="split">
+        <ul id="themeList" class="entity-list"></ul>
+        <form id="themeForm" class="sketch hidden"></form>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- ======= Chapter editor (ABDCE) ======= -->
+<div id="chapterModal" class="modal hidden">
+  <div class="modal-backdrop"></div>
+  <div class="modal-panel">
+    <div class="modal-head">
+      <h2 id="chapterModalTitle">Chapter</h2>
+      <div class="modal-tools">
+        <span id="chapterStatus" class="status-pill"></span>
+        <button id="btnCloseChapter" class="icon-btn" title="Close">✕</button>
+      </div>
+    </div>
+    <form id="chapterForm" class="sketch"></form>
+  </div>
+</div>
+
+<!-- ======= Settings ======= -->
+<div id="settingsModal" class="modal hidden">
+  <div class="modal-backdrop"></div>
+  <div class="modal-panel narrow">
+    <div class="modal-head">
+      <h2>Settings</h2>
+      <button id="btnCloseSettings" class="icon-btn" title="Close">✕</button>
+    </div>
+    <form id="settingsForm" class="sketch"></form>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

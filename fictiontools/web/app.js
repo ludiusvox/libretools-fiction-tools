@@ -1,0 +1,1139 @@
+/* Fiction Studio — fictiontools branch
+ * Vanilla JS, no build step. Talks to server.py (same origin).
+ */
+"use strict";
+
+// ---------------------------------------------------------------- state ----
+
+const state = {
+  characters: [],
+  places: [],
+  themes: [],
+  chapters: [],
+  settings: { lmstudio_port: 1234, model: "", story_title: "", premise: "" },
+  sel: { characterId: null, placeId: null, themeId: null },
+  tab: "storyboard",
+};
+
+const $ = (sel, root) => (root || document).querySelector(sel);
+const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+// --------------------------------------------------------------- field defs --
+
+const CHARACTER_FIELDS = [
+  { k: "name", label: "Name", type: "text" },
+  { k: "role", label: "Role / archetype", type: "text" },
+  { k: "background", label: "Background", type: "textarea", ai: true },
+  { k: "strengths", label: "Strengths", type: "textarea", ai: true },
+  { k: "weaknesses", label: "Weaknesses", type: "textarea", ai: true },
+  { k: "flaws", label: "Flaws", type: "textarea", ai: true },
+  { k: "quirks", label: "Personality quirks", type: "textarea", ai: true },
+  { k: "motivation", label: "Motivation / goal", type: "textarea", ai: true },
+  { k: "appearance", label: "Appearance", type: "textarea", ai: true },
+  { k: "voice", label: "Voice & speech patterns", type: "textarea", ai: true },
+  { k: "relationships", label: "Relationships", type: "textarea", ai: true },
+  { k: "arc", label: "Character arc", type: "textarea", ai: true },
+  { k: "firstAppearance", label: "First appearance", type: "text" },
+  { k: "notes", label: "Notes", type: "textarea", ai: true },
+];
+
+const PLACE_FIELDS = [
+  { k: "name", label: "Name", type: "text" },
+  { k: "type", label: "Type", type: "text", placeholder: "city, room, realm, landmark…" },
+  { k: "description", label: "Description", type: "textarea", ai: true },
+  { k: "sensory", label: "Sensory details", type: "textarea", ai: true },
+  { k: "mood", label: "Mood / atmosphere", type: "text" },
+  { k: "history", label: "Historical significance", type: "textarea", ai: true },
+  { k: "storyRole", label: "Role in the story", type: "textarea", ai: true },
+  { k: "firstAppearance", label: "First appearance", type: "text" },
+  { k: "notes", label: "Notes", type: "textarea" },
+];
+
+const THEME_CATEGORIES = [
+  "Central theme", "Motif & symbol", "Value tension",
+  "Thematic question", "Thematic arc", "Other",
+];
+
+const THEME_FIELDS = [
+  { k: "name", label: "Theme", type: "text" },
+  { k: "category", label: "Category", type: "select", options: THEME_CATEGORIES },
+  { k: "elements", label: "Elements / motifs", type: "textarea", ai: true },
+  { k: "tension", label: "Value tension", type: "textarea", ai: true },
+  { k: "question", label: "Thematic question", type: "textarea", ai: true },
+  { k: "arc", label: "Thematic arc (beginning → end)", type: "textarea", ai: true },
+  { k: "notes", label: "Notes", type: "textarea" },
+];
+
+// ABDCE in story order (Alice Adams). The C slot is the climax = the conflict.
+const ABDCE = [
+  { k: "action", letter: "A", label: "Action — inciting incident" },
+  { k: "background", letter: "B", label: "Background — how we got here" },
+  { k: "development", letter: "D", label: "Development — rising action" },
+  { k: "climax", letter: "C", label: "Climax — the conflict" },
+  { k: "ending", letter: "E", label: "Ending — resolution" },
+];
+
+const CHAPTER_STATUSES = ["planned", "drafted", "revised"];
+const CARD_COLORS = ["#7a5c3e", "#5b6e9c", "#4e7d51", "#a4453e", "#8a5a8a", "#b0813d"];
+
+// ------------------------------------------------------------------- API ----
+
+async function api(path, body) {
+  const res = await fetch("/api/" + path, {
+    method: body ? "POST" : "GET",
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+  return data;
+}
+
+let toastTimer = null;
+function toast(msg, isError) {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.classList.toggle("error", !!isError);
+  el.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), isError ? 5000 : 2500);
+}
+
+let saveTimer = null;
+function markSaving() {
+  const el = $("#saveState");
+  el.textContent = "Saving…";
+  el.classList.remove("saved");
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    el.textContent = "Saved ✓";
+    el.classList.add("saved");
+    setTimeout(() => { el.textContent = ""; }, 1600);
+  }, 450);
+}
+
+// ------------------------------------------------------- persistence glue ----
+
+const dirtyTimers = {};
+function scheduleSave(collection, item) {
+  markSaving();
+  clearTimeout(dirtyTimers[collection]);
+  dirtyTimers[collection] = setTimeout(async () => {
+    try {
+      const res = await api("upsert", { collection, item });
+      // replace in local state with the server-assigned version
+      const arr = state[collection];
+      const i = arr.findIndex((x) => x.id === res.item.id);
+      if (i >= 0) arr[i] = res.item; else arr.push(res.item);
+      if (collection === "characters") renderCharRail();
+    } catch (e) {
+      toast("Save failed: " + e.message, true);
+    }
+  }, 600);
+}
+
+async function deleteItem(collection, id) {
+  try {
+    await api("delete", { collection, id });
+    state[collection] = state[collection].filter((x) => x.id !== id);
+  } catch (e) {
+    toast("Delete failed: " + e.message, true);
+  }
+}
+
+// ------------------------------------------------------------------ AI -------
+
+const AI_SYSTEM =
+  "You are a fiction development assistant helping a writer build their story. " +
+  "Be concrete, specific and vivid. Avoid clichés and filler. " +
+  "Output only the requested content — no preamble, no explanations, no markdown headings.";
+
+function storyContext() {
+  const s = state.settings;
+  const parts = [];
+  if (s.story_title) parts.push("Story title: " + s.story_title);
+  if (s.premise) parts.push("Premise: " + s.premise);
+  return parts.join("\n");
+}
+
+function truncate(s, n) {
+  s = String(s == null ? "" : s).trim();
+  return s.length > n ? s.slice(0, n) + "…" : s;
+}
+
+async function generate(prompt, maxTokens) {
+  const res = await api("generate", { prompt, system: AI_SYSTEM, max_tokens: maxTokens || 900 });
+  if (!res.ok) throw new Error(res.error || "generation failed");
+  return res.text;
+}
+
+function parseJsonLoose(text) {
+  // strip code fences, then grab the first balanced {…} block
+  const t = String(text).replace(/```[a-z]*\n?/gi, "").trim();
+  const start = t.indexOf("{");
+  if (start < 0) return null;
+  let depth = 0;
+  for (let i = start; i < t.length; i++) {
+    if (t[i] === "{") depth++;
+    else if (t[i] === "}") {
+      depth--;
+      if (depth === 0) {
+        try { return JSON.parse(t.slice(start, i + 1)); } catch (e) { return null; }
+      }
+    }
+  }
+  // unbalanced (e.g. truncated generation): repair by closing what's open
+  return repairJson(t.slice(start));
+}
+
+function repairJson(s) {
+  // drop trailing commas, then close any open strings/brackets
+  let t = s.replace(/,\s*$/, "");
+  let inString = false, depth = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (inString) {
+      if (c === "\\") i++;
+      else if (c === '"') inString = false;
+    } else {
+      if (c === '"') inString = true;
+      else if (c === "{") depth++;
+      else if (c === "}") depth--;
+    }
+  }
+  if (inString) t += '"';
+  t = t.replace(/,\s*$/, "");
+  t += "}".repeat(Math.max(0, depth));
+  try { return JSON.parse(t); } catch (e) { return null; }
+}
+
+async function withBusyButton(btn, fn) {
+  if (!btn) return fn();
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "…";
+  try {
+    return await fn();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+// ------------------------------------------------------------- character AI --
+
+async function draftCharacterField(char, fieldKey, btn) {
+  const def = CHARACTER_FIELDS.find((f) => f.k === fieldKey);
+  const known = CHARACTER_FIELDS
+    .filter((f) => f.k !== fieldKey && char[f.k])
+    .map((f) => f.label + ": " + truncate(char[f.k], 160))
+    .join("\n");
+  const prompt =
+    (storyContext() ? storyContext() + "\n" : "") +
+    "Write ONLY the \"" + def.label + "\" section for this fictional character.\n" +
+    (char.name ? "Name: " + char.name + "\n" : "") +
+    (char.role ? "Role: " + char.role + "\n" : "") +
+    (known ? "Already established:\n" + known + "\n" : "") +
+    "2-4 sentences, concrete and specific. No preamble.";
+  await withBusyButton(btn, async () => {
+    try {
+      const text = await generate(prompt, 500);
+      if (char[fieldKey] && !confirm("Replace the existing \"" + def.label + "\" text with the AI draft?")) return;
+      char[fieldKey] = text.trim();
+      scheduleSave("characters", char);
+      renderCharForm();
+      toast(def.label + " drafted");
+    } catch (e) {
+      toast("AI error: " + e.message, true);
+    }
+  });
+}
+
+async function draftWholeCharacter(char, btn) {
+  await withBusyButton(btn, async () => {
+    try {
+      const prompt =
+        (storyContext() ? storyContext() + "\n" : "") +
+        "Create a character sketch for a fiction story.\n" +
+        (char.name ? "Character name: " + char.name + "\n" : "") +
+        (char.role ? "Role: " + char.role + "\n" : "") +
+        "Return ONLY a JSON object with exactly these keys: " +
+        "background, strengths, weaknesses, flaws, quirks, motivation, appearance, voice, relationships, arc, notes. " +
+        "Each value: 1-4 sentences, concrete and specific.";
+      const text = await generate(prompt, 2500);
+      const obj = parseJsonLoose(text);
+      if (!obj) {
+        char.notes = ((char.notes ? char.notes + "\n\n" : "") + "-- AI draft (raw) --\n" + text.trim());
+        scheduleSave("characters", char);
+        renderCharForm();
+        toast("AI returned non-JSON; raw draft placed in Notes", true);
+        return;
+      }
+      let filled = 0;
+      for (const key of Object.keys(obj)) {
+        if (!char[key] && obj[key]) { char[key] = String(obj[key]).trim(); filled++; }
+      }
+      scheduleSave("characters", char);
+      renderCharForm();
+      toast(filled ? "Drafted " + filled + " field(s) — review and edit" : "Nothing filled (all fields already had text)");
+    } catch (e) {
+      toast("AI error: " + e.message, true);
+    }
+  });
+}
+
+// ---------------------------------------------------------------- generic AI --
+
+async function draftGenericField(item, fieldKey, fieldsDef, btn, kindLabel) {
+  const def = fieldsDef.find((f) => f.k === fieldKey);
+  const known = fieldsDef
+    .filter((f) => f.k !== fieldKey && item[f.k])
+    .map((f) => f.label + ": " + truncate(item[f.k], 160))
+    .join("\n");
+  const prompt =
+    (storyContext() ? storyContext() + "\n" : "") +
+    "Write ONLY the \"" + def.label + "\" section for this " + kindLabel + ".\n" +
+    (item.name ? "Name: " + item.name + "\n" : "") +
+    (known ? "Already established:\n" + known + "\n" : "") +
+    "2-4 sentences, concrete and specific. No preamble.";
+  await withBusyButton(btn, async () => {
+    try {
+      const text = await generate(prompt, 500);
+      if (item[fieldKey] && !confirm("Replace the existing \"" + def.label + "\" text with the AI draft?")) return;
+      item[fieldKey] = text.trim();
+      scheduleSave(item.__collection, item);
+      toast(def.label + " drafted");
+    } catch (e) {
+      toast("AI error: " + e.message, true);
+    }
+  });
+}
+
+// ------------------------------------------------------------- place/theme AI --
+
+async function draftPlaceField(place, fieldKey, btn) {
+  place.__collection = "places";
+  await draftGenericField(place, fieldKey, PLACE_FIELDS, btn, "place");
+  renderPlaceForm();
+}
+
+async function draftThemeField(theme, fieldKey, btn) {
+  theme.__collection = "themes";
+  await draftGenericField(theme, fieldKey, THEME_FIELDS, btn, "theme");
+  renderThemeForm();
+}
+
+async function draftChapterField(chapter, fieldKey, btn) {
+  const def = ABDCE.find((f) => f.k === fieldKey);
+  const known = ABDCE
+    .filter((f) => f.k !== fieldKey && chapter[f.k])
+    .map((f) => f.letter + " (" + f.label + "): " + truncate(chapter[f.k], 200))
+    .join("\n");
+  const prompt =
+    (storyContext() ? storyContext() + "\n" : "") +
+    "Write ONLY the " + def.letter + " beat — \"" + def.label + "\" — for a chapter.\n" +
+    (chapter.title ? "Chapter title: " + chapter.title + "\n" : "") +
+    (known ? "Other beats already written:\n" + known + "\n" : "") +
+    "2-5 sentences, concrete and specific. No preamble.";
+  await withBusyButton(btn, async () => {
+    try {
+      const text = await generate(prompt, 600);
+      if (chapter[fieldKey] && !confirm("Replace the existing " + def.letter + " beat with the AI draft?")) return;
+      chapter[fieldKey] = text.trim();
+      scheduleSave("chapters", chapter);
+      renderChapterModal();
+      toast(def.letter + " drafted");
+    } catch (e) {
+      toast("AI error: " + e.message, true);
+    }
+  });
+}
+
+// ================================================================ RENDERING ===
+
+// --------------------------------------------------------------- tabs ----
+
+function switchTab(name) {
+  state.tab = name;
+  $$("#tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  $$(".pane").forEach((p) => p.classList.toggle("active", p.id === "pane-" + name));
+  if (name === "characters") renderCharForm();
+}
+
+// ------------------------------------------------------- character rail ----
+
+function renderCharRail() {
+  const q = ($("#charSearch").value || "").trim().toLowerCase();
+  const list = $("#charList");
+  list.innerHTML = "";
+  const chars = state.characters
+    .filter((c) => !q || (c.name || "").toLowerCase().includes(q) || (c.role || "").toLowerCase().includes(q))
+    .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+  for (const c of chars) {
+    const li = document.createElement("li");
+    li.dataset.id = c.id;
+    li.classList.toggle("selected", c.id === state.sel.characterId);
+    li.innerHTML =
+      '<span class="swatch"></span><span class="cname">' + esc(c.name || "(untitled)") + "</span>" +
+      (c.role ? '<span class="role">' + esc(c.role) + "</span>" : "");
+    li.addEventListener("click", () => {
+      state.sel.characterId = c.id;
+      renderCharRail();
+      switchTab("characters");
+      const nameInput = $("#charForm input[name=name]");
+      if (nameInput) nameInput.focus();
+    });
+    list.appendChild(li);
+  }
+  $("#railFoot").textContent = state.characters.length + " character(s)";
+}
+
+// ------------------------------------------------------- character form ----
+
+function fieldEl(def, item, onAi) {
+  const wrap = document.createElement("div");
+  wrap.className = "field";
+  const label = document.createElement("label");
+  label.textContent = def.label;
+  wrap.appendChild(label);
+
+  const row = document.createElement("div");
+  row.className = "field-row";
+
+  let input;
+  if (def.type === "select") {
+    input = document.createElement("select");
+    input.name = def.k;
+    for (const opt of def.options) {
+      const o = document.createElement("option");
+      o.value = opt; o.textContent = opt;
+      input.appendChild(o);
+    }
+    input.value = item[def.k] || def.options[0];
+  } else if (def.type === "textarea") {
+    input = document.createElement("textarea");
+    input.name = def.k;
+    input.rows = 3;
+    input.value = item[def.k] || "";
+    if (def.placeholder) input.placeholder = def.placeholder;
+  } else {
+    input = document.createElement("input");
+    input.type = "text";
+    input.name = def.k;
+    input.value = item[def.k] || "";
+    if (def.placeholder) input.placeholder = def.placeholder;
+  }
+
+  input.addEventListener("input", () => {
+    item[def.k] = input.value;
+    scheduleSave(item.__collection, item);
+  });
+  input.addEventListener("change", () => {
+    item[def.k] = input.value;
+    scheduleSave(item.__collection, item);
+  });
+
+  row.appendChild(input);
+
+  if (def.ai) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "mini-btn";
+    btn.textContent = "✨";
+    btn.title = "Draft this section with the local LLM";
+    btn.addEventListener("click", () => onAi(def.k, btn));
+    row.appendChild(btn);
+  }
+
+  wrap.appendChild(row);
+  return wrap;
+}
+
+function chipRow(labelText, allItems, selectedIds, collection) {
+  const wrap = document.createElement("div");
+  wrap.className = "field";
+  const label = document.createElement("label");
+  label.textContent = labelText;
+  wrap.appendChild(label);
+  const row = document.createElement("div");
+  row.className = "tag-row";
+  if (!allItems.length) {
+    const span = document.createElement("span");
+    span.className = "hint";
+    span.textContent = "(none yet)";
+    row.appendChild(span);
+  }
+  for (const it of allItems) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "tag" + (selectedIds.includes(it.id) ? " on" : "");
+    chip.textContent = it.name || "(untitled)";
+    chip.addEventListener("click", () => {
+      const i = selectedIds.indexOf(it.id);
+      if (i >= 0) selectedIds.splice(i, 1); else selectedIds.push(it.id);
+      chip.classList.toggle("on");
+      scheduleSave(collection, wrap.__item);
+    });
+    row.appendChild(chip);
+  }
+  wrap.__row = row;
+  wrap.appendChild(row);
+  return wrap;
+}
+
+function renderCharForm() {
+  const form = $("#charForm");
+  const empty = $("#charEmpty");
+  const delBtn = $("#btnDeleteChar");
+  form.innerHTML = "";
+
+  const char = state.characters.find((c) => c.id === state.sel.characterId);
+  if (!char) {
+    form.classList.add("hidden");
+    empty.classList.remove("hidden");
+    delBtn.classList.add("hidden");
+    return;
+  }
+    empty.classList.add("hidden");
+  form.classList.remove("hidden");
+  delBtn.classList.remove("hidden");
+  char.__collection = "characters";
+
+  const grid = document.createElement("div");
+  grid.className = "field-grid";
+  for (const def of CHARACTER_FIELDS) {
+    grid.appendChild(fieldEl(def, char, (k, btn) => draftCharacterField(char, k, btn)));
+  }
+  form.appendChild(grid);
+}
+
+async function newCharacter() {
+  try {
+    const res = await api("upsert", { collection: "characters", item: { name: "" } });
+    state.characters.push(res.item);
+    state.sel.characterId = res.item.id;
+    renderCharRail();
+    switchTab("characters");
+    const nameInput = $("#charForm input[name=name]");
+    if (nameInput) nameInput.focus();
+  } catch (e) {
+    toast("Could not create character: " + e.message, true);
+  }
+}
+
+async function deleteSelectedCharacter() {
+  const char = state.characters.find((c) => c.id === state.sel.characterId);
+  if (!char) return;
+  if (!confirm("Delete character \"" + (char.name || "(untitled)") + "\"? This cannot be undone.")) return;
+  await deleteItem("characters", char.id);
+  state.sel.characterId = null;
+  renderCharRail();
+  renderCharForm();
+}
+
+// ----------------------------------------------------------- storyboard ----
+
+function renderBoard() {
+  const board = $("#chapterBoard");
+  board.innerHTML = "";
+  const chapters = state.chapters; // already in saved order
+  $("#boardEmpty").classList.toggle("hidden", chapters.length > 0);
+
+  chapters.forEach((ch, idx) => {
+    const card = document.createElement("div");
+    card.className = "chapter-card";
+    card.draggable = true;
+    card.dataset.id = ch.id;
+    card.tabIndex = 0;
+
+    const dots = ABDCE.map((f) => {
+      const filled = !!(ch[f.k] && String(ch[f.k]).trim());
+      return '<span class="dot' + (filled ? " filled" : "") + (f.letter === "C" ? " climax" : "") + '" title="' +
+        esc(f.letter + " — " + f.label) + '">' + f.letter + "</span>";
+    }).join("");
+
+    const color = ch.color || CARD_COLORS[idx % CARD_COLORS.length];
+    card.innerHTML =
+      '<div class="card-top">' +
+        '<span class="card-num">' + esc(ch.number != null && ch.number !== "" ? ch.number : idx + 1) + "</span>" +
+        '<span class="status-pill ' + esc(ch.status || "planned") + '">' + esc(ch.status || "planned") + "</span>" +
+        '<span class="card-color" style="background:' + esc(color) + '"></span>' +
+      "</div>" +
+      "<h3>" + esc(ch.title || "(untitled chapter)") + "</h3>" +
+      '<div class="abdce-dots">' + dots + "</div>";
+
+    // drag & drop
+    card.addEventListener("dragstart", (e) => {
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", ch.id);
+      card.classList.add("dragging");
+      dragMoved = false;
+    });
+    card.addEventListener("dragend", () => {
+      card.classList.remove("dragging");
+      $$(".chapter-card", board).forEach((c) => c.classList.remove("drag-over"));
+      if (dragMoved) commitBoardOrder();
+    });
+    card.addEventListener("click", () => {
+      if (suppressClickUntil > Date.now()) return;
+      openChapterModal(ch.id);
+    });
+    card.addEventListener("keydown", (e) => {
+      if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+        e.preventDefault();
+        moveChapterByKeyboard(ch.id, e.key === "ArrowLeft" ? -1 : 1);
+      } else if (e.key === "Enter") {
+        openChapterModal(ch.id);
+      }
+    });
+
+    board.appendChild(card);
+  });
+}
+
+let dragMoved = false;
+let suppressClickUntil = 0;
+
+function getDragAfterElement(container, x, y) {
+  const els = $$(".chapter-card:not(.dragging)", container);
+  let closest = { offset: Infinity, el: null };
+  for (const el of els) {
+    const box = el.getBoundingClientRect();
+    const cx = box.left + box.width / 2;
+    const cy = box.top + box.height / 2;
+    const dist = Math.hypot(x - cx, y - cy);
+    if (dist < closest.offset) closest = { offset: dist, el };
+  }
+  return closest.el;
+}
+
+function commitBoardOrder() {
+  const board = $("#chapterBoard");
+  const order = $$(".chapter-card", board).map((el) => el.dataset.id);
+  dragMoved = true;
+  suppressClickUntil = Date.now() + 250;
+  // reorder local state
+  const byId = Object.fromEntries(state.chapters.map((c) => [c.id, c]));
+  state.chapters = order.map((id) => byId[id]).filter(Boolean);
+  renderBoard();
+  api("reorder", { collection: "chapters", order }).catch((e) =>
+    toast("Reorder failed: " + e.message, true));
+}
+
+function moveChapterByKeyboard(id, dir) {
+  const arr = state.chapters;
+  const i = arr.findIndex((c) => c.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= arr.length) return;
+  const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+  renderBoard();
+  const card = $('.chapter-card[data-id="' + id + '"]');
+  if (card) card.focus();
+  api("reorder", { collection: "chapters", order: arr.map((c) => c.id) }).catch(() => {});
+}
+
+let openChapterId = null;
+
+function openChapterModal(id) {
+  openChapterId = id;
+  const ch = state.chapters.find((c) => c.id === id);
+  if (!ch) return;
+  ch.__collection = "chapters";
+  $("#chapterModal").classList.remove("hidden");
+  renderChapterModal();
+}
+
+function renderChapterModal() {
+  const ch = state.chapters.find((c) => c.id === openChapterId);
+  if (!ch) return;
+  const form = $("#chapterForm");
+  form.innerHTML = "";
+
+  $("#chapterModalTitle").textContent =
+    (ch.number != null && ch.number !== "" ? "Chapter " + ch.number : "Chapter") +
+    (ch.title ? " — " + ch.title : "");
+  const pill = $("#chapterStatus");
+  pill.textContent = ch.status || "planned";
+  pill.className = "status-pill " + (ch.status || "planned");
+
+  // top row: number / title / status / color
+  const top = document.createElement("div");
+  top.className = "field-grid";
+  top.appendChild(fieldEl({ k: "number", label: "Chapter #", type: "text" }, ch, null));
+  top.appendChild(fieldEl({ k: "title", label: "Title", type: "text" }, ch, null));
+  form.appendChild(top);
+
+  const meta = document.createElement("div");
+  meta.className = "field-grid";
+
+  const statusField = document.createElement("div");
+  statusField.className = "field";
+  statusField.innerHTML = "<label>Status</label>";
+  const statusSel = document.createElement("select");
+  for (const s of CHAPTER_STATUSES) {
+    const o = document.createElement("option");
+    o.value = s; o.textContent = s;
+    statusSel.appendChild(o);
+  }
+  statusSel.value = ch.status || "planned";
+  statusSel.addEventListener("change", () => {
+    ch.status = statusSel.value;
+    scheduleSave("chapters", ch);
+    renderBoard();
+  });
+  statusField.appendChild(statusSel);
+  meta.appendChild(statusField);
+
+  const colorField = document.createElement("div");
+  colorField.className = "field";
+  colorField.innerHTML = "<label>Card color</label>";
+  const colorRow = document.createElement("div");
+  colorRow.className = "tag-row";
+  for (const color of CARD_COLORS) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "tag" + ((ch.color || "") === color ? " on" : "");
+    chip.style.background = color;
+    chip.style.color = "#fff";
+    chip.style.minWidth = "34px";
+    chip.addEventListener("click", () => {
+      ch.color = color;
+      scheduleSave("chapters", ch);
+      renderBoard();
+      renderChapterModal();
+    });
+    colorRow.appendChild(chip);
+  }
+  colorField.appendChild(colorRow);
+  meta.appendChild(colorField);
+  form.appendChild(meta);
+
+  // ABDCE fields
+  const grid = document.createElement("div");
+  grid.className = "field-grid";
+  for (const f of ABDCE) {
+    const def = { k: f.k, label: f.letter + " — " + f.label, type: "textarea", ai: true };
+    grid.appendChild(fieldEl(def, ch, (k, btn) => draftChapterField(ch, k, btn)));
+  }
+  form.appendChild(grid);
+
+  // notes
+  form.appendChild(fieldEl({ k: "notes", label: "Notes", type: "textarea" }, ch, null));
+
+  // tags: characters / places / themes
+  ch.tags = ch.tags || {};
+  for (const key of ["characters", "places", "themes"]) {
+    ch.tags[key] = ch.tags[key] || [];
+    const items = state[key];
+    const rowWrap = chipRow("Links: " + key, items, ch.tags[key], "chapters");
+    rowWrap.__item = ch;
+    form.appendChild(rowWrap);
+  }
+}
+
+function closeChapterModal() {
+  $("#chapterModal").classList.add("hidden");
+  openChapterId = null;
+  renderBoard();
+}
+
+async function newChapter() {
+  try {
+    const res = await api("upsert", {
+      collection: "chapters",
+      item: { title: "", status: "planned", number: state.chapters.length + 1 },
+    });
+    state.chapters.push(res.item);
+    renderBoard();
+    openChapterModal(res.item.id);
+  } catch (e) {
+    toast("Could not create chapter: " + e.message, true);
+  }
+}
+
+// -------------------------------------------------------------- places ----
+
+function renderPlaceList() {
+  const list = $("#placeList");
+  list.innerHTML = "";
+  for (const p of state.places) {
+    const li = document.createElement("li");
+    li.classList.toggle("selected", p.id === state.sel.placeId);
+    li.innerHTML = esc(p.name || "(untitled)") +
+      (p.type ? '<span class="el-type">' + esc(p.type) + "</span>" : "");
+    li.addEventListener("click", () => {
+      state.sel.placeId = p.id;
+      renderPlaceList();
+      renderPlaceForm();
+    });
+    list.appendChild(li);
+  }
+  if (!state.places.length) {
+    const li = document.createElement("li");
+    li.className = "hint";
+    li.textContent = "No places yet.";
+    list.appendChild(li);
+  }
+}
+
+function renderPlaceForm() {
+  const form = $("#placeForm");
+  form.innerHTML = "";
+  const place = state.places.find((p) => p.id === state.sel.placeId);
+  if (!place) { form.classList.add("hidden"); return; }
+  form.classList.remove("hidden");
+  place.__collection = "places";
+
+  const grid = document.createElement("div");
+  grid.className = "field-grid";
+  for (const def of PLACE_FIELDS) {
+    grid.appendChild(fieldEl(def, place, (k, btn) => draftPlaceField(place, k, btn)));
+  }
+  form.appendChild(grid);
+
+  place.tags = place.tags || {};
+  place.tags.characters = place.tags.characters || [];
+  place.tags.themes = place.tags.themes || [];
+  const cRow = chipRow("Related characters", state.characters, place.tags.characters, "places");
+  cRow.__item = place;
+  form.appendChild(cRow);
+  const tRow = chipRow("Related themes", state.themes, place.tags.themes, "places");
+  tRow.__item = place;
+  form.appendChild(tRow);
+}
+
+async function newPlace() {
+  try {
+    const res = await api("upsert", { collection: "places", item: { name: "" } });
+    state.places.push(res.item);
+    state.sel.placeId = res.item.id;
+    renderPlaceList();
+    renderPlaceForm();
+  } catch (e) {
+    toast("Could not create place: " + e.message, true);
+  }
+}
+
+// -------------------------------------------------------------- themes ----
+
+function renderThemeList() {
+  const list = $("#themeList");
+  list.innerHTML = "";
+  for (const t of state.themes) {
+    const li = document.createElement("li");
+    li.classList.toggle("selected", t.id === state.sel.themeId);
+    li.innerHTML = esc(t.name || "(untitled)") +
+      (t.category ? '<span class="el-type">' + esc(t.category) + "</span>" : "");
+    li.addEventListener("click", () => {
+      state.sel.themeId = t.id;
+      renderThemeList();
+      renderThemeForm();
+    });
+    list.appendChild(li);
+  }
+  if (!state.themes.length) {
+    const li = document.createElement("li");
+    li.className = "hint";
+    li.textContent = "No themes yet.";
+    list.appendChild(li);
+  }
+}
+
+function renderThemeForm() {
+  const form = $("#themeForm");
+  form.innerHTML = "";
+  const theme = state.themes.find((t) => t.id === state.sel.themeId);
+  if (!theme) { form.classList.add("hidden"); return; }
+  form.classList.remove("hidden");
+  theme.__collection = "themes";
+
+  const grid = document.createElement("div");
+  grid.className = "field-grid";
+  for (const def of THEME_FIELDS) {
+    grid.appendChild(fieldEl(def, theme, (k, btn) => draftThemeField(theme, k, btn)));
+  }
+  form.appendChild(grid);
+
+  theme.tags = theme.tags || {};
+  theme.tags.characters = theme.tags.characters || [];
+  theme.tags.places = theme.tags.places || [];
+  const cRow = chipRow("Appears in characters", state.characters, theme.tags.characters, "themes");
+  cRow.__item = theme;
+  form.appendChild(cRow);
+  const pRow = chipRow("Appears in places", state.places, theme.tags.places, "themes");
+  pRow.__item = theme;
+  form.appendChild(pRow);
+}
+
+async function newTheme() {
+  try {
+    const res = await api("upsert", { collection: "themes", item: { name: "", category: THEME_CATEGORIES[0] } });
+    state.themes.push(res.item);
+    state.sel.themeId = res.item.id;
+    renderThemeList();
+    renderThemeForm();
+  } catch (e) {
+    toast("Could not create theme: " + e.message, true);
+  }
+}
+
+// ------------------------------------------------------------ settings ----
+
+function renderSettingsForm() {
+  const form = $("#settingsForm");
+  form.innerHTML = "";
+  const s = state.settings;
+
+  function row(labelText, inputEl) {
+    const wrap = document.createElement("div");
+    wrap.className = "field";
+    const label = document.createElement("label");
+    label.textContent = labelText;
+    wrap.appendChild(label);
+    wrap.appendChild(inputEl);
+    return wrap;
+  }
+
+  const portInput = document.createElement("input");
+  portInput.type = "number";
+  portInput.value = s.lmstudio_port || 1234;
+  portInput.min = 1;
+
+  const modelInput = document.createElement("input");
+  modelInput.type = "text";
+  modelInput.value = s.model || "";
+  modelInput.placeholder = "(empty = first loaded model)";
+  const modelList = document.createElement("datalist");
+  modelList.id = "modelList";
+  modelInput.setAttribute("list", "modelList");
+  form.appendChild(row("LM Studio port", portInput));
+  form.appendChild(row("Model", modelInput));
+  form.appendChild(modelList);
+
+  const titleInput = document.createElement("input");
+  titleInput.type = "text";
+  titleInput.value = s.story_title || "";
+  titleInput.placeholder = "e.g. the novel's working title";
+  form.appendChild(row("Story title (used in AI prompts)", titleInput));
+
+  const premiseInput = document.createElement("textarea");
+  premiseInput.rows = 3;
+  premiseInput.value = s.premise || "";
+  premiseInput.placeholder = "One-paragraph premise — feeds every AI draft";
+  form.appendChild(row("Premise", premiseInput));
+
+  const saveBtn = document.createElement("button");
+  saveBtn.type = "button";
+  saveBtn.className = "primary-btn";
+  saveBtn.textContent = "Save settings";
+  saveBtn.addEventListener("click", async () => {
+    try {
+      const res = await api("settings", {
+        lmstudio_port: parseInt(portInput.value, 10) || 1234,
+        model: modelInput.value.trim(),
+        story_title: titleInput.value.trim(),
+        premise: premiseInput.value,
+      });
+      state.settings = res.settings;
+      toast("Settings saved");
+      refreshModelList();
+    } catch (e) {
+      toast("Settings save failed: " + e.message, true);
+    }
+  });
+  form.appendChild(saveBtn);
+
+  // export actions
+  const exportRow = document.createElement("div");
+  exportRow.className = "field";
+  exportRow.innerHTML = "<label>Export</label>";
+  const btnRow = document.createElement("div");
+  btnRow.className = "tag-row";
+
+  const dlBtn = document.createElement("button");
+  dlBtn.type = "button";
+  dlBtn.className = "ghost-btn";
+  dlBtn.textContent = "Download story bible (.md)";
+  dlBtn.addEventListener("click", downloadStoryBible);
+
+  const appendBtn = document.createElement("button");
+  appendBtn.type = "button";
+  appendBtn.className = "ghost-btn";
+  appendBtn.textContent = "Append story bible to lmstudio_output.txt";
+  appendBtn.addEventListener("click", async () => {
+    try {
+      const res = await api("appendtextfile", { text: buildStoryBible(), label: "story bible" });
+      toast("Appended to " + res.path);
+    } catch (e) {
+      toast("Append failed: " + e.message, true);
+    }
+  });
+
+  btnRow.appendChild(dlBtn);
+  btnRow.appendChild(appendBtn);
+  exportRow.appendChild(btnRow);
+  form.appendChild(exportRow);
+}
+
+async function refreshModelList() {
+  try {
+    const res = await api("models");
+    const list = $("#modelList");
+    if (!list) return;
+    list.innerHTML = "";
+    for (const m of res.models || []) {
+      const o = document.createElement("option");
+      o.value = m;
+      list.appendChild(o);
+    }
+  } catch (e) {
+    // LM Studio unreachable; leave the list empty
+  }
+}
+
+// ---------------------------------------------------------- story bible ----
+
+function buildStoryBible() {
+  const s = state.settings;
+  const lines = [];
+  lines.push("# " + (s.story_title || "Untitled story") + " — Story Bible");
+  lines.push("_Exported from Fiction Studio " + new Date().toLocaleString() + "_");
+  if (s.premise) { lines.push(""); lines.push("## Premise"); lines.push(""); lines.push(s.premise); }
+
+  lines.push(""); lines.push("## Chapters (ABDCE)"); lines.push("");
+  state.chapters.forEach((ch, i) => {
+    const num = ch.number != null && ch.number !== "" ? ch.number : i + 1;
+    lines.push("### Chapter " + num + (ch.title ? ": " + ch.title : "") + " [" + (ch.status || "planned") + "]");
+    for (const f of ABDCE) {
+      if (ch[f.k] && String(ch[f.k]).trim()) lines.push("- **" + f.letter + " — " + f.label + ":** " + String(ch[f.k]).trim());
+    }
+    if (ch.notes) lines.push("- Notes: " + ch.notes);
+    lines.push("");
+  });
+
+  lines.push("## Characters"); lines.push("");
+  for (const c of state.characters) {
+    lines.push("### " + (c.name || "(untitled)") + (c.role ? " — " + c.role : ""));
+    for (const f of CHARACTER_FIELDS) {
+      if (f.k === "name") continue;
+      if (c[f.k] && String(c[f.k]).trim()) lines.push("- **" + f.label + ":** " + String(c[f.k]).trim());
+    }
+    lines.push("");
+  }
+
+  lines.push("## Places"); lines.push("");
+  for (const p of state.places) {
+    lines.push("### " + (p.name || "(untitled)") + (p.type ? " (" + p.type + ")" : ""));
+    for (const f of PLACE_FIELDS) {
+      if (f.k === "name" || f.k === "type") continue;
+      if (p[f.k] && String(p[f.k]).trim()) lines.push("- **" + f.label + ":** " + String(p[f.k]).trim());
+    }
+    lines.push("");
+  }
+
+  lines.push("## Themes"); lines.push("");
+  for (const t of state.themes) {
+    lines.push("### " + (t.name || "(untitled)") + (t.category ? " [" + t.category + "]" : ""));
+    for (const f of THEME_FIELDS) {
+      if (f.k === "name" || f.k === "category") continue;
+      if (t[f.k] && String(t[f.k]).trim()) lines.push("- **" + f.label + ":** " + String(t[f.k]).trim());
+    }
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+function downloadStoryBible() {
+  const blob = new Blob([buildStoryBible()], { type: "text/markdown;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  const title = (state.settings.story_title || "story").replace(/[^\w]+/g, "_");
+  a.download = title + "_story_bible.md";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+// ------------------------------------------------------------------ boot ----
+
+async function boot() {
+  // wire tabs
+  $$("#tabs .tab").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+
+  // wire rail
+  $("#charSearch").addEventListener("input", renderCharRail);
+  $("#btnNewChar").addEventListener("click", newCharacter);
+
+  // wire storyboard
+  $("#btnNewChapter").addEventListener("click", newChapter);
+  const board = $("#chapterBoard");
+  board.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const dragging = $(".chapter-card.dragging", board);
+    if (!dragging) return;
+    dragMoved = true;
+    const after = getDragAfterElement(board, e.clientX, e.clientY);
+    if (after == null) board.appendChild(dragging);
+    else board.insertBefore(dragging, after);
+  });
+  board.addEventListener("drop", (e) => { e.preventDefault(); commitBoardOrder(); });
+
+  // wire chapter modal
+  $("#btnCloseChapter").addEventListener("click", closeChapterModal);
+  $(".modal-backdrop", $("#chapterModal")).addEventListener("click", closeChapterModal);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (!$("#chapterModal").classList.contains("hidden")) closeChapterModal();
+      if (!$("#settingsModal").classList.contains("hidden")) $("#settingsModal").classList.add("hidden");
+    }
+  });
+
+  // wire characters
+  $("#btnDraftChar").addEventListener("click", () => {
+    const char = state.characters.find((c) => c.id === state.sel.characterId);
+    if (!char) { toast("Select a character first"); return; }
+    draftWholeCharacter(char, $("#btnDraftChar"));
+  });
+  $("#btnDeleteChar").addEventListener("click", deleteSelectedCharacter);
+
+  // wire places / themes
+  $("#btnNewPlace").addEventListener("click", newPlace);
+  $("#btnNewTheme").addEventListener("click", newTheme);
+
+  // wire settings
+  $("#btnSettings").addEventListener("click", () => {
+    renderSettingsForm();
+    $("#settingsModal").classList.remove("hidden");
+    refreshModelList();
+  });
+  $("#btnCloseSettings").addEventListener("click", () => $("#settingsModal").classList.add("hidden"));
+  $(".modal-backdrop", $("#settingsModal")).addEventListener("click", () => $("#settingsModal").classList.add("hidden"));
+
+  // load state
+  try {
+    const res = await api("state");
+    state.characters = res.collections.characters || [];
+    state.places = res.collections.places || [];
+    state.themes = res.collections.themes || [];
+    state.chapters = res.collections.chapters || [];
+    state.settings = res.settings || state.settings;
+  } catch (e) {
+    toast("Cannot reach the Fiction Studio server: " + e.message, true);
+  }
+
+  renderCharRail();
+  renderBoard();
+  renderPlaceList();
+  renderThemeList();
+  renderCharForm();
+  switchTab("storyboard");
+}
+
+boot();
