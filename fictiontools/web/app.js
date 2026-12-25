@@ -380,7 +380,7 @@ function scheduleSave(collection, item) {
       const arr = state[collection];
       const i = arr.findIndex((x) => x.id === res.item.id);
       if (i >= 0) arr[i] = res.item; else arr.push(res.item);
-      if (collection === "characters") renderCharRail();
+      if (collection === "characters") renderRail();
     } catch (e) {
       toast("Save failed: " + e.message, true);
     }
@@ -612,35 +612,128 @@ function switchTab(name) {
   state.tab = name;
   $$("#tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".pane").forEach((p) => p.classList.toggle("active", p.id === "pane-" + name));
+  $("#charSearch").value = ""; // each tab's rail search starts fresh
+  renderRail();
   if (name === "characters") renderCharForm();
 }
 
-// ------------------------------------------------------- character rail ----
+// ------------------------------------------------------- universal rail ----
 
-function renderCharRail() {
-  const q = ($("#charSearch").value || "").trim().toLowerCase();
-  const list = $("#charList");
-  list.innerHTML = "";
-  const chars = state.characters
-    .filter((c) => !q || (c.name || "").toLowerCase().includes(q) || (c.role || "").toLowerCase().includes(q))
-    .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-  for (const c of chars) {
-    const li = document.createElement("li");
-    li.dataset.id = c.id;
-    li.classList.toggle("selected", c.id === state.sel.characterId);
-    li.innerHTML =
-      '<span class="swatch"></span><span class="cname">' + esc(c.name || "(untitled)") + "</span>" +
-      (c.role ? '<span class="role">' + esc(c.role) + "</span>" : "");
-    li.addEventListener("click", () => {
-      state.sel.characterId = c.id;
-      renderCharRail();
+// The left rail follows the active top tab: it lists that tab's entries.
+// Clicking an entry selects it (chapters open their editor), the search box
+// filters the list, "+ New" creates an entry of the active type, and the
+// footer counts the collection.
+
+const RAIL_TABS = {
+  storyboard: {
+    placeholder: "Search chapters…",
+    newTitle: "New chapter",
+    items: () => state.chapters.map((c) => ({
+      id: c.id,
+      label: (c.number ? c.number + ". " : "") + (c.title || "(untitled)"),
+      sub: c.status || "",
+      selected: false,
+    })),
+    pick: (id) => openChapterModal(id),
+    count: () => state.chapters.length + " chapter(s)",
+    newFn: () => newChapter(),
+  },
+  characters: {
+    placeholder: "Search characters…",
+    newTitle: "New character",
+    items: () => state.characters
+      .map((c) => ({
+        id: c.id,
+        label: c.name || "(untitled)",
+        sub: c.role || "",
+        selected: c.id === state.sel.characterId,
+      }))
+      .sort((a, b) => (a.label || "").localeCompare(b.label || "")),
+    pick: (id) => {
+      state.sel.characterId = id;
       switchTab("characters");
       const nameInput = $("#charForm input[name=name]");
       if (nameInput) nameInput.focus();
-    });
+    },
+    count: () => state.characters.length + " character(s)",
+    newFn: () => newCharacter(),
+  },
+  places: {
+    placeholder: "Search places…",
+    newTitle: "New place",
+    items: () => state.places.map((p) => ({
+      id: p.id,
+      label: p.name || "(untitled)",
+      sub: p.type || "",
+      selected: p.id === state.sel.placeId,
+    })),
+    pick: (id) => {
+      state.sel.placeId = id;
+      renderPlaceList();
+      renderPlaceForm();
+      renderRail();
+    },
+    count: () => state.places.length + " place(s)",
+    newFn: () => newPlace(),
+  },
+  themes: {
+    placeholder: "Search themes…",
+    newTitle: "New theme",
+    items: () => state.themes.map((t) => ({
+      id: t.id,
+      label: t.name || "(untitled)",
+      sub: t.category || "",
+      selected: t.id === state.sel.themeId,
+    })),
+    pick: (id) => {
+      state.sel.themeId = id;
+      renderThemeList();
+      renderThemeForm();
+      renderRail();
+    },
+    count: () => state.themes.length + " theme(s)",
+    newFn: () => newTheme(),
+  },
+  objects: {
+    placeholder: "Search objects…",
+    newTitle: "New object",
+    items: () => state.objects.map((o) => ({
+      id: o.id,
+      label: o.name || "(untitled)",
+      sub: o.type || "",
+      selected: o.id === state.sel.objectId,
+    })),
+    pick: (id) => {
+      state.sel.objectId = id;
+      renderObjectList();
+      renderObjectForm();
+      renderRail();
+    },
+    count: () => state.objects.length + " object(s)",
+    newFn: () => newObject(),
+  },
+};
+
+function renderRail() {
+  const cfg = RAIL_TABS[state.tab] || RAIL_TABS.characters;
+  const search = $("#charSearch");
+  search.placeholder = cfg.placeholder;
+  $("#btnNewChar").title = cfg.newTitle;
+  const q = (search.value || "").trim().toLowerCase();
+  const list = $("#charList");
+  list.innerHTML = "";
+  for (const it of cfg.items()) {
+    if (q && !((it.label || "").toLowerCase().includes(q) || (it.sub || "").toLowerCase().includes(q))) continue;
+    const li = document.createElement("li");
+    li.dataset.id = it.id;
+    li.classList.toggle("selected", !!it.selected);
+    li.innerHTML =
+      '<span class="swatch"></span><span class="cname">' + esc(it.label) + "</span>" +
+      (it.sub ? '<span class="role">' + esc(it.sub) + "</span>" : "");
+    li.addEventListener("click", () => cfg.pick(it.id));
     list.appendChild(li);
   }
-  $("#railFoot").textContent = state.characters.length + " character(s)";
+  $("#railFoot").textContent = cfg.count();
   updateAttachmentBadges();
 }
 
@@ -769,7 +862,7 @@ async function newCharacter() {
     const res = await api("upsert", { collection: "characters", item: { name: "" } });
     state.characters.push(res.item);
     state.sel.characterId = res.item.id;
-    renderCharRail();
+    renderRail();
     switchTab("characters");
     const nameInput = $("#charForm input[name=name]");
     if (nameInput) nameInput.focus();
@@ -784,7 +877,7 @@ async function deleteSelectedCharacter() {
   if (!confirm("Delete character \"" + (char.name || "(untitled)") + "\"? This cannot be undone.")) return;
   await deleteItem("characters", char.id);
   state.sel.characterId = null;
-  renderCharRail();
+  renderRail();
   renderCharForm();
 }
 
@@ -1581,9 +1674,9 @@ async function boot() {
   // wire tabs
   $$("#tabs .tab").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
 
-  // wire rail
-  $("#charSearch").addEventListener("input", renderCharRail);
-  $("#btnNewChar").addEventListener("click", newCharacter);
+  // wire rail (follows the active tab: search, "+ New", list, count)
+  $("#charSearch").addEventListener("input", renderRail);
+  $("#btnNewChar").addEventListener("click", () => (RAIL_TABS[state.tab] || RAIL_TABS.characters).newFn());
 
   // wire storyboard
   $("#btnNewChapter").addEventListener("click", newChapter);
@@ -1659,7 +1752,7 @@ async function boot() {
     toast("Cannot reach the Fiction Studio server: " + e.message, true);
   }
 
-  renderCharRail();
+  renderRail();
   renderBoard();
   renderPlaceList();
   renderThemeList();
