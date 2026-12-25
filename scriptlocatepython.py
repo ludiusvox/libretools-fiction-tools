@@ -4,6 +4,8 @@ import uno
 import urllib.request
 import json
 import os
+import subprocess
+import socket
 
 def get_lmstudio_output(prompt, port):
     """Function to get output from LMStudio using a specific model"""
@@ -41,6 +43,92 @@ def write_to_desktop(filename, content):
         file.write(content)
 
 
+# --- Fiction Studio web GUI integration (added 2026-12-25) ---
+# The dialog's "Open Fiction Studio" button (and the auto-launch on dialog
+# open) start the local Fiction Studio web app if needed and open it.
+FICTIONTOOLS_DIR = r"C:\repositories\NorthCarolinaUSAChapter_LibreToolsAIAssistantPlugin_AdditionalFictionTools\fictiontools"
+FICTIONTOOLS_LAUNCHER = os.path.join(FICTIONTOOLS_DIR, "launch_fictiontools.bat")
+FICTIONTOOLS_PORTFILE = os.path.join(os.path.expanduser("~"), "Documents", "FictionTools", "data", "server_port.txt")
+
+
+def _fiction_studio_port():
+    """Port the Fiction Studio server is listening on (from its port file)."""
+    try:
+        with open(FICTIONTOOLS_PORTFILE, 'r', encoding='utf-8') as f:
+            return int(f.read().strip())
+    except Exception:
+        return 8765  # server.py's first-choice port
+
+
+def _fiction_studio_running():
+    try:
+        s = socket.create_connection(("127.0.0.1", _fiction_studio_port()), timeout=0.5)
+        s.close()
+        return True
+    except Exception:
+        return False
+
+
+def launch_fiction_studio():
+    """Open the Fiction Studio web GUI, starting its server if needed."""
+    if _fiction_studio_running():
+        os.startfile("http://127.0.0.1:%d" % _fiction_studio_port())
+        return
+    if os.path.exists(FICTIONTOOLS_LAUNCHER):
+        CREATE_NO_WINDOW = 0x08000000
+        subprocess.Popen([os.environ.get("COMSPEC", "cmd.exe"), "/c", FICTIONTOOLS_LAUNCHER],
+                         creationflags=CREATE_NO_WINDOW)
+    else:
+        # Launcher not found: hope a server is (or will be) on the default port.
+        os.startfile("http://127.0.0.1:%d" % _fiction_studio_port())
+
+
+class _FictionStudioListener:
+    """XActionListener for the PB_FictionStudio dialog button.
+
+    pyuno refuses to convert a plain Python object where a UNO interface is
+    expected ("Couldn't convert ... to a UNO type"); the object must speak
+    the UNO-object protocol (getTypes/queryInterface/retain/release).
+    Verified against LibreOffice 26.8: with this protocol the button's
+    action events reach actionPerformed().
+    """
+
+    _INTERFACES = ("com.sun.star.awt.XActionListener",
+                   "com.sun.star.lang.XEventListener",
+                   "com.sun.star.uno.XInterface")
+
+    def getTypes(self):
+        types = []
+        for name in self._INTERFACES:
+            try:
+                types.append(uno.getTypeByName(name))
+            except Exception:
+                pass
+        return tuple(types)
+
+    def queryInterface(self, t):
+        try:
+            name = t.getName()
+        except Exception:
+            name = None
+        return self if name in self._INTERFACES else None
+
+    def retain(self):
+        pass
+
+    def release(self):
+        pass
+
+    def actionPerformed(self, ev):
+        try:
+            launch_fiction_studio()
+        except Exception as e:
+            print("Fiction Studio launch failed: %s" % e)
+
+    def disposing(self, ev):
+        pass
+
+
 def PythonApi(prompt, length_option, perspective_option, voice_type,  port):
     """Generates content from LMStudio using the selected model and writes it to a file"""
 
@@ -71,6 +159,20 @@ def create_input_dialog():
     dialog_provider = smgr.createInstanceWithContext("com.sun.star.awt.DialogProvider", ctx)
 
     dialog = dialog_provider.createDialog("vnd.sun.star.script:Standard.MyDialog?language=Basic&location=application")
+
+    # Fiction Studio integration (added 2026-12-25, additive): wire the
+    # launcher button, and auto-start the web GUI when the dialog opens —
+    # but only if its server isn't already running, so repeated dialog opens
+    # don't stack windows. Older dialogs without the button keep working.
+    try:
+        dialog.getControl("PB_FictionStudio").addActionListener(_FictionStudioListener())
+    except Exception:
+        pass
+    if not _fiction_studio_running():
+        try:
+            launch_fiction_studio()
+        except Exception:
+            pass
 
     prompt_list = [None, None, None, None, None]  # TextBox, DialogType, PersonPerspective, VoiceType, Port
 

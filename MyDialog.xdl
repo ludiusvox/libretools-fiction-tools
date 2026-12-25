@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE dlg:window PUBLIC "-//OpenOffice.org//DTD OfficeDocument 1.0//EN" "dialog.dtd">
-<dlg:window xmlns:dlg="http://openoffice.org/2000/dialog" xmlns:script="http://openoffice.org/2000/script" dlg:id="MyDialog" dlg:left="152" dlg:top="99" dlg:width="245" dlg:height="240" dlg:closeable="true" dlg:moveable="true">
+<dlg:window xmlns:dlg="http://openoffice.org/2000/dialog" xmlns:script="http://openoffice.org/2000/script" dlg:id="MyDialog" dlg:left="152" dlg:top="99" dlg:width="245" dlg:height="264" dlg:closeable="true" dlg:moveable="true">
  <dlg:bulletinboard>
   <!--Left column  -->
  <dlg:text dlg:id="PortLabel" dlg:tab-index="0" dlg:left="15" dlg:top="10" dlg:width="70" dlg:height="13" dlg:value="Port Number:"/>
@@ -28,6 +28,9 @@
    <dlg:radio dlg:id="Active" dlg:tab-index="14" dlg:left="170" dlg:top="190" dlg:width="60" dlg:height="13" dlg:value="Active" dlg:group-name="voice"/>
    <dlg:radio dlg:id="Passive" dlg:tab-index="15" dlg:left="170" dlg:top="210" dlg:width="60" dlg:height="13" dlg:value="Passive" dlg:group-name="voice"/>
   </dlg:radiogroup>
- 
+
+  <!-- Fiction Studio launcher (added 2026-12-25): opens the local web GUI -->
+  <dlg:button dlg:id="PB_FictionStudio" dlg:tab-index="16" dlg:left="15" dlg:top="232" dlg:width="215" dlg:height="22" dlg:value="Open Fiction Studio"/>
+
 </dlg:bulletinboard>
 </dlg:window>
