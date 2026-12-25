@@ -21,6 +21,7 @@
   </nav>
   <div class="topbar-right">
     <span id="saveState" class="save-state"></span>
+    <button id="btnReport" class="ghost-btn" title="Generate a story report from all components">📊 Report</button>
     <button id="btnSettings" class="icon-btn" title="Settings">⚙</button>
   </div>
 </header>
@@ -129,6 +130,37 @@
       </div>
     </div>
     <form id="chapterForm" class="sketch"></form>
+  </div>
+</div>
+
+<!-- ======= Story report ======= -->
+<div id="reportModal" class="modal hidden">
+  <div class="modal-backdrop"></div>
+  <div class="modal-panel wide">
+    <div class="modal-head">
+      <h2>Story Report</h2>
+      <div class="modal-tools">
+        <select id="reportDepth" title="Report length">
+          <option value="concise">Concise</option>
+          <option value="standard" selected>Standard</option>
+          <option value="indepth">In-depth</option>
+        </select>
+        <button id="btnGenReport" class="primary-btn">📊 Generate report</button>
+        <button id="btnCloseReport" class="icon-btn" title="Close">✕</button>
+      </div>
+    </div>
+    <div class="report-toolbar">
+      <label for="reportSelect">Saved:</label>
+      <select id="reportSelect"></select>
+      <button id="btnDeleteReport" class="danger-btn" title="Delete the selected saved report">Delete</button>
+      <span class="spacer"></span>
+      <span id="reportCtxHint" class="hint"></span>
+      <button id="btnSaveReport" class="ghost-btn">Save to library</button>
+      <button id="btnDownloadReport" class="ghost-btn">Download .md</button>
+      <button id="btnCopyReport" class="ghost-btn">Copy</button>
+      <button id="btnAppendReport" class="ghost-btn" title="Append to Documents\lmstudio_output.txt">→ text file</button>
+    </div>
+    <pre id="reportView" class="report-view">Generate a report to see it here. The report is built from every component: chapters (ABDCE), characters, places, themes and objects.</pre>
   </div>
 </div>
 

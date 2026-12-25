@@ -11,6 +11,7 @@ const state = {
   themes: [],
   chapters: [],
   objects: [],
+  reports: [],
   settings: { lmstudio_port: 1234, model: "", story_title: "", premise: "" },
   sel: { characterId: null, placeId: null, themeId: null, objectId: null },
   tab: "storyboard",
@@ -415,8 +416,8 @@ function truncate(s, n) {
   return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
-async function generate(prompt, maxTokens) {
-  const res = await api("generate", { prompt, system: AI_SYSTEM, max_tokens: maxTokens || 900 });
+async function generate(prompt, maxTokens, system) {
+  const res = await api("generate", { prompt, system: system || AI_SYSTEM, max_tokens: maxTokens || 900 });
   if (!res.ok) throw new Error(res.error || "generation failed");
   return res.text;
 }
@@ -1415,6 +1416,163 @@ function downloadStoryBible() {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 
+// ---------------------------------------------------------- story report ----
+
+// Reasoning models need headroom: budget must cover internal reasoning + answer.
+const REPORT_DEPTH_TOKENS = { concise: 4000, standard: 8000, indepth: 16000 };
+
+const REPORT_SYSTEM =
+  "You are a developmental editor and story analyst. The user will give you a story's " +
+  "development material broken into components: chapters (each with an ABDCE structure — " +
+  "Action, Background, Development, Climax, Ending), character sketches, places, themes, " +
+  "and objects. Produce a comprehensive story development report in Markdown.\n" +
+  "Rules: be specific and concrete; base every claim on the material provided; never invent " +
+  "facts — if something is missing, unclear or contradictory, say so plainly and raise it as " +
+  "a question for the author. Use exactly these section headings:\n" +
+  "## Synopsis\n## Plot & Structure (ABDCE)\n## Characters\n## Places & Setting\n" +
+  "## Themes\n## Objects\n## Consistency & Continuity\n## Strengths\n" +
+  "## Weaknesses & Risks\n## Suggested Next Steps & Questions for the Author";
+
+let currentReportText = "";
+
+function buildReportContext() {
+  // The story bible already aggregates every component into one Markdown document.
+  // Drop the export stamp line — it's noise for the model.
+  return buildStoryBible()
+    .split("\n")
+    .filter((line) => !line.startsWith("_Exported from"))
+    .join("\n");
+}
+
+function reportTitle() {
+  const base = (state.settings.story_title || "Story report").trim();
+  return base + " — " + new Date().toLocaleDateString();
+}
+
+async function generateStoryReport(btn) {
+  const context = buildReportContext();
+  const bodyChars = context.length;
+  $("#reportCtxHint").textContent = "Context: " + bodyChars.toLocaleString() + " characters";
+  if (bodyChars < 200 &&
+      !confirm("There is very little material to report on. Generate anyway?")) return;
+  await withBusyButton(btn, async () => {
+    try {
+      const depth = $("#reportDepth").value || "standard";
+      const text = await generate(context, REPORT_DEPTH_TOKENS[depth] || 3500, REPORT_SYSTEM);
+      if (!text || !text.trim()) {
+        throw new Error("model returned empty content — try a longer report setting");
+      }
+      currentReportText = text;
+      $("#reportView").textContent = text;
+      toast("Report generated (" + text.length.toLocaleString() + " characters)");
+    } catch (e) {
+      toast("Report failed: " + e.message, true);
+    }
+  });
+}
+
+function renderReportSelect() {
+  const sel = $("#reportSelect");
+  sel.innerHTML = "";
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = state.reports.length
+    ? "(choose a saved report)" : "(no saved reports yet)";
+  sel.appendChild(placeholder);
+  const sorted = [...state.reports].sort((a, b) =>
+    String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+  for (const r of sorted) {
+    const o = document.createElement("option");
+    o.value = r.id;
+    o.textContent = (r.title || "(untitled)") +
+      (r.createdAt ? " · " + String(r.createdAt).slice(0, 16).replace("T", " ") : "");
+    sel.appendChild(o);
+  }
+}
+
+async function saveCurrentReport() {
+  if (!currentReportText) { toast("Generate or load a report first"); return; }
+  try {
+    const res = await api("upsert", {
+      collection: "reports",
+      item: { title: reportTitle(), text: currentReportText },
+    });
+    const i = state.reports.findIndex((r) => r.id === res.item.id);
+    if (i >= 0) state.reports[i] = res.item; else state.reports.push(res.item);
+    renderReportSelect();
+    $("#reportSelect").value = res.item.id;
+    toast("Report saved to library");
+  } catch (e) {
+    toast("Save failed: " + e.message, true);
+  }
+}
+
+async function deleteSelectedReport() {
+  const sel = $("#reportSelect");
+  const id = sel.value;
+  if (!id) { toast("Choose a saved report first"); return; }
+  const rep = state.reports.find((r) => r.id === id);
+  if (!confirm("Delete report \"" + (rep ? rep.title : id) + "\"?")) return;
+  try {
+    await api("delete", { collection: "reports", id });
+    state.reports = state.reports.filter((r) => r.id !== id);
+    renderReportSelect();
+    if (currentReportText) $("#reportView").textContent = "(deleted — generate or load another report)";
+    currentReportText = "";
+    toast("Report deleted");
+  } catch (e) {
+    toast("Delete failed: " + e.message, true);
+  }
+}
+
+function loadSelectedReport() {
+  const id = $("#reportSelect").value;
+  const rep = state.reports.find((r) => r.id === id);
+  if (!rep) return;
+  currentReportText = rep.text || "";
+  $("#reportView").textContent = currentReportText;
+}
+
+function downloadCurrentReport() {
+  if (!currentReportText) { toast("Nothing to download"); return; }
+  const blob = new Blob([currentReportText], { type: "text/markdown;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "story_report_" + new Date().toISOString().slice(0, 10) + ".md";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+async function copyCurrentReport() {
+  if (!currentReportText) { toast("Nothing to copy"); return; }
+  try {
+    await navigator.clipboard.writeText(currentReportText);
+    toast("Report copied to clipboard");
+  } catch (e) {
+    toast("Clipboard unavailable: " + e.message, true);
+  }
+}
+
+async function appendCurrentReport() {
+  if (!currentReportText) { toast("Nothing to append"); return; }
+  try {
+    const res = await api("appendtextfile", { text: currentReportText, label: "story report" });
+    toast("Appended to " + res.path);
+  } catch (e) {
+    toast("Append failed: " + e.message, true);
+  }
+}
+
+function openReportModal() {
+  renderReportSelect();
+  $("#reportModal").classList.remove("hidden");
+}
+
+function closeReportModal() {
+  $("#reportModal").classList.add("hidden");
+}
+
 // ------------------------------------------------------------------ boot ----
 
 async function boot() {
@@ -1449,6 +1607,7 @@ async function boot() {
     if (e.key === "Escape") {
       if (!$("#chapterModal").classList.contains("hidden")) closeChapterModal();
       if (!$("#settingsModal").classList.contains("hidden")) $("#settingsModal").classList.add("hidden");
+      if (!$("#reportModal").classList.contains("hidden")) closeReportModal();
     }
   });
 
@@ -1474,6 +1633,18 @@ async function boot() {
   $("#btnCloseSettings").addEventListener("click", () => $("#settingsModal").classList.add("hidden"));
   $(".modal-backdrop", $("#settingsModal")).addEventListener("click", () => $("#settingsModal").classList.add("hidden"));
 
+  // wire story report
+  $("#btnReport").addEventListener("click", openReportModal);
+  $("#btnGenReport").addEventListener("click", function () { generateStoryReport(this); });
+  $("#btnCloseReport").addEventListener("click", closeReportModal);
+  $(".modal-backdrop", $("#reportModal")).addEventListener("click", closeReportModal);
+  $("#btnSaveReport").addEventListener("click", saveCurrentReport);
+  $("#btnDownloadReport").addEventListener("click", downloadCurrentReport);
+  $("#btnCopyReport").addEventListener("click", copyCurrentReport);
+  $("#btnAppendReport").addEventListener("click", appendCurrentReport);
+  $("#btnDeleteReport").addEventListener("click", deleteSelectedReport);
+  $("#reportSelect").addEventListener("change", loadSelectedReport);
+
   // load state
   try {
     const res = await api("state");
@@ -1482,6 +1653,7 @@ async function boot() {
     state.themes = res.collections.themes || [];
     state.chapters = res.collections.chapters || [];
     state.objects = res.collections.objects || [];
+    state.reports = res.collections.reports || [];
     state.settings = res.settings || state.settings;
   } catch (e) {
     toast("Cannot reach the Fiction Studio server: " + e.message, true);

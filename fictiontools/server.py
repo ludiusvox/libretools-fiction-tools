@@ -32,7 +32,7 @@ PORT_RANGE = 20
 DATA_DIR = Path(os.path.expanduser("~")) / "Documents" / "FictionTools" / "data"
 WEB_DIR = Path(__file__).resolve().parent / "web"
 OUTPUT_TXT = Path(os.path.expanduser("~")) / "Documents" / "lmstudio_output.txt"
-COLLECTIONS = ("characters", "places", "themes", "chapters", "objects")
+COLLECTIONS = ("characters", "places", "themes", "chapters", "objects", "reports")
 
 _lock = threading.Lock()
 _bound_port = FIRST_PORT
@@ -124,14 +124,27 @@ def lmstudio_chat(messages, port, model=None, max_tokens=900, temperature=0.7):
     }
     if model:
         payload["model"] = model
+    data = _lm_post(url, payload)
+    choice = data["choices"][0]
+    content = choice["message"].get("content")
+    # Reasoning models can burn the whole max_tokens budget on internal
+    # reasoning, leaving empty content with finish_reason="length".
+    # Retry once with a bigger budget in that case.
+    if (not content or not str(content).strip()) and choice.get("finish_reason") == "length":
+        payload["max_tokens"] = min(int(max_tokens) * 3 + 500, 32000)
+        data = _lm_post(url, payload)
+        choice = data["choices"][0]
+    return choice["message"].get("content") or ""
+
+
+def _lm_post(url, payload):
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=600) as r:
-        data = json.loads(r.read().decode("utf-8"))
-    return data["choices"][0]["message"]["content"]
+        return json.loads(r.read().decode("utf-8"))
 
 
 # ------------------------------------------------------------------- server --
