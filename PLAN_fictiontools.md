@@ -81,4 +81,12 @@ Double-click `fictiontools\launch_fictiontools.bat` — starts the server hidden
 ## Open items
 
 - Confirm the ABDCE field names (default above).
-- LibreOffice install: in progress via winget (26.8.4.1). After install, run `windows_setup.bat` to install the plugin script; the XDL dialog must also be placed in the LibreOffice user profile's Basic Standard library for the full original pipeline.
+- LibreOffice 26.8.4.1 installed via winget (2026-12-25). Next: run `windows_setup.bat`, place MyDialog.xdl in the profile's Basic Standard library, and do the end-to-end Writer imputation test.
+- Push to DagsHub pending user credentials.
+
+## Additions after first review (2026-12-25)
+
+- **Color theme presets** in Settings: Parchment, Slate, Ocean, Forest, Midnight, Espresso (CSS variables per `[data-theme]`, persisted server-side).
+- **Media attachments via Dexie (IndexedDB)**: every entity form (characters, places, themes, chapters, objects) has a drop-zone/browse field storing image/audio/video blobs client-side, with previews, remove, and 📎 count badges in the character rail. `navigator.storage.persist()` requested; DB name `fiction-studio`, store `media`.
+- **Objects tab**: fifth collection (name, type, description, visual appearance, significance, first appearance, notes + character links + attachments), included in the story-bible export.
+- Note: media blobs live in browser storage for the origin `http://127.0.0.1:<port>` — the server pins port 8765 first, keeping the origin stable. Clearing browser site data would remove them; a disk backup/restore for media is a possible follow-up.

@@ -17,6 +17,7 @@
     <button class="tab" data-tab="characters">Characters</button>
     <button class="tab" data-tab="places">Places</button>
     <button class="tab" data-tab="themes">Themes</button>
+    <button class="tab" data-tab="objects">Objects</button>
   </nav>
   <div class="topbar-right">
     <span id="saveState" class="save-state"></span>
@@ -98,6 +99,21 @@
       </div>
     </section>
 
+    <!-- ======= Objects ======= -->
+    <section id="pane-objects" class="pane">
+      <div class="pane-head">
+        <h1>Objects</h1>
+        <div class="pane-tools">
+          <span class="hint">Props, artifacts &amp; items that matter in the story</span>
+          <button id="btnNewObject" class="primary-btn">+ New object</button>
+        </div>
+      </div>
+      <div class="split">
+        <ul id="objectList" class="entity-list"></ul>
+        <form id="objectForm" class="sketch hidden"></form>
+      </div>
+    </section>
+
   </main>
 </div>
 
@@ -130,6 +146,7 @@
 
 <div id="toast" class="toast hidden"></div>
 
+<script src="/vendor/dexie.min.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

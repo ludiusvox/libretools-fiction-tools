@@ -10,8 +10,9 @@ const state = {
   places: [],
   themes: [],
   chapters: [],
+  objects: [],
   settings: { lmstudio_port: 1234, model: "", story_title: "", premise: "" },
-  sel: { characterId: null, placeId: null, themeId: null },
+  sel: { characterId: null, placeId: null, themeId: null, objectId: null },
   tab: "storyboard",
 };
 
@@ -70,6 +71,21 @@ const THEME_FIELDS = [
   { k: "notes", label: "Notes", type: "textarea" },
 ];
 
+const OBJECT_TYPES = [
+  "Weapon", "Tool", "Artifact", "Clothing", "Vehicle",
+  "Document", "Jewelry", "Food & drink", "Other",
+];
+
+const OBJECT_FIELDS = [
+  { k: "name", label: "Name", type: "text" },
+  { k: "type", label: "Type", type: "select", options: OBJECT_TYPES },
+  { k: "description", label: "Description", type: "textarea", ai: true },
+  { k: "appearance", label: "Visual appearance", type: "textarea", ai: true },
+  { k: "significance", label: "Significance to the story", type: "textarea", ai: true },
+  { k: "firstAppearance", label: "First appearance", type: "text" },
+  { k: "notes", label: "Notes", type: "textarea" },
+];
+
 // ABDCE in story order (Alice Adams). The C slot is the climax = the conflict.
 const ABDCE = [
   { k: "action", letter: "A", label: "Action — inciting incident" },
@@ -81,6 +97,238 @@ const ABDCE = [
 
 const CHAPTER_STATUSES = ["planned", "drafted", "revised"];
 const CARD_COLORS = ["#7a5c3e", "#5b6e9c", "#4e7d51", "#a4453e", "#8a5a8a", "#b0813d"];
+
+const THEME_PRESETS = [
+  { id: "parchment", name: "Parchment", bg: "#f6f4ef", accent: "#7a5c3e" },
+  { id: "slate", name: "Slate", bg: "#eef1f5", accent: "#46689a" },
+  { id: "ocean", name: "Ocean", bg: "#edf3f7", accent: "#2e7ea5" },
+  { id: "forest", name: "Forest", bg: "#f0f4ec", accent: "#5a7d4a" },
+  { id: "midnight", name: "Midnight", bg: "#14161c", accent: "#c89b6d" },
+  { id: "espresso", name: "Espresso", bg: "#1e1813", accent: "#b98a5a" },
+];
+
+function setThemeAttr(id) {
+  const theme = id || "parchment";
+  if (theme === "parchment") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", theme);
+}
+
+function applyTheme(id) {
+  setThemeAttr(id);
+  state.settings.theme = id || "parchment";
+  api("settings", { theme: state.settings.theme }).catch(() =>
+    toast("Theme applied, but could not be saved", true));
+}
+
+// ------------------------------------------------------- media (Dexie/IDB) --
+
+let mediaDb = null;
+const containerUrls = new Map(); // listEl.id -> Set<objectURL>
+
+function mediaUid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function initMediaDb() {
+  if (typeof Dexie === "undefined") {
+    toast("Dexie library failed to load — attachments disabled", true);
+    return Promise.resolve();
+  }
+  mediaDb = new Dexie("fiction-studio");
+  mediaDb.version(1).stores({
+    media: "id, ownerCollection, ownerId, kind, createdAt",
+  });
+  return mediaDb.open().then(() => {
+    // ask the browser for persistent storage so media isn't evicted
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persisted()
+        .then((persisted) => { if (!persisted) navigator.storage.persist(); })
+        .catch(() => {});
+    }
+  }).catch((e) => toast("Media storage unavailable: " + e.message, true));
+}
+
+function kindOf(file) {
+  const t = file.type || "";
+  if (t.startsWith("image/")) return "image";
+  if (t.startsWith("audio/")) return "audio";
+  if (t.startsWith("video/")) return "video";
+  return "file";
+}
+
+function formatSize(bytes) {
+  if (bytes == null) return "";
+  if (bytes < 1024) return bytes + " B";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+async function addMediaFiles(collection, ownerId, fileList) {
+  if (!mediaDb) return;
+  try {
+    for (const file of Array.from(fileList)) {
+      await mediaDb.media.put({
+        id: mediaUid(),
+        ownerCollection: collection,
+        ownerId: ownerId,
+        kind: kindOf(file),
+        mime: file.type || "application/octet-stream",
+        name: file.name || "attachment",
+        size: file.size,
+        blob: file, // Blob/File goes straight into IndexedDB
+        createdAt: new Date().toISOString(),
+      });
+    }
+    refreshAttachmentList(collection, ownerId);
+    updateAttachmentBadges();
+    toast("Attached " + fileList.length + " file(s)");
+  } catch (e) {
+    toast("Could not store attachment: " + e.message, true);
+  }
+}
+
+async function deleteMedia(id, collection, ownerId) {
+  if (!mediaDb) return;
+  await mediaDb.media.delete(id);
+  refreshAttachmentList(collection, ownerId);
+  updateAttachmentBadges();
+}
+
+function attachmentField(collection, ownerId) {
+  const wrap = document.createElement("div");
+  wrap.className = "field";
+  const label = document.createElement("label");
+  label.textContent = "Attachments — portraits, voice, video";
+  wrap.appendChild(label);
+
+  const zone = document.createElement("div");
+  zone.className = "drop-zone";
+  zone.append("Drop images / audio / video here, or ");
+
+  const fileInput = document.createElement("input");
+  fileInput.type = "file";
+  fileInput.multiple = true;
+  fileInput.accept = "image/*,audio/*,video/*";
+  fileInput.style.display = "none";
+  const browse = document.createElement("button");
+  browse.type = "button";
+  browse.className = "mini-btn";
+  browse.textContent = "browse files";
+  browse.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files.length) addMediaFiles(collection, ownerId, fileInput.files);
+    fileInput.value = "";
+  });
+  zone.append(browse, fileInput);
+
+  zone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    zone.classList.add("over");
+  });
+  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+  zone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    zone.classList.remove("over");
+    if (e.dataTransfer && e.dataTransfer.files.length) {
+      addMediaFiles(collection, ownerId, e.dataTransfer.files);
+    }
+  });
+  wrap.appendChild(zone);
+
+  const list = document.createElement("div");
+  list.className = "att-list";
+  list.id = "att-list-" + collection + "-" + ownerId;
+  wrap.appendChild(list);
+  setTimeout(() => refreshAttachmentList(collection, ownerId), 0);
+  return wrap;
+}
+
+function refreshAttachmentList(collection, ownerId) {
+  if (!mediaDb) return;
+  const listEl = document.getElementById("att-list-" + collection + "-" + ownerId);
+  if (!listEl) return;
+  // revoke object URLs from the previous render of this list
+  const old = containerUrls.get(listEl.id);
+  if (old) old.forEach((u) => URL.revokeObjectURL(u));
+  const fresh = new Set();
+  containerUrls.set(listEl.id, fresh);
+
+  mediaDb.media.where("ownerId").equals(ownerId).toArray().then((items) => {
+    if (!listEl.isConnected) return;
+    listEl.innerHTML = "";
+    if (!items.length) {
+      const hint = document.createElement("span");
+      hint.className = "hint";
+      hint.textContent = "No attachments yet.";
+      listEl.appendChild(hint);
+      return;
+    }
+    for (const att of items) {
+      const url = URL.createObjectURL(att.blob);
+      fresh.add(url);
+
+      const row = document.createElement("div");
+      row.className = "att-item";
+
+      const info = document.createElement("div");
+      info.className = "att-info";
+      const infoText = document.createElement("span");
+      infoText.innerHTML = "<b>" + esc(att.name) + "</b> <span class='hint'>" +
+        esc(att.kind) + " · " + formatSize(att.size) + "</span>";
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "mini-btn";
+      del.textContent = "Remove";
+      del.addEventListener("click", () => deleteMedia(att.id, collection, ownerId));
+      info.append(infoText, del);
+      row.appendChild(info);
+
+      const prev = document.createElement("div");
+      prev.className = "att-preview";
+      if (att.kind === "image") {
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = att.name;
+        prev.appendChild(img);
+      } else if (att.kind === "audio") {
+        const au = document.createElement("audio");
+        au.controls = true;
+        au.src = url;
+        prev.appendChild(au);
+      } else if (att.kind === "video") {
+        const vd = document.createElement("video");
+        vd.controls = true;
+        vd.src = url;
+        prev.appendChild(vd);
+      } else {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = att.name;
+        a.textContent = "Download " + att.name;
+        prev.appendChild(a);
+      }
+      row.appendChild(prev);
+      listEl.appendChild(row);
+    }
+  }).catch((e) => toast("Media load failed: " + e.message, true));
+}
+
+function updateAttachmentBadges() {
+  if (!mediaDb) return;
+  for (const li of document.querySelectorAll("#charList li[data-id]")) {
+    const id = li.dataset.id;
+    mediaDb.media.where("ownerId").equals(id).count().then((n) => {
+      if (!li.isConnected) return;
+      let badge = li.querySelector(".att-badge");
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "att-badge";
+        li.appendChild(badge);
+      }
+      badge.textContent = n ? "📎" + n : "";
+    }).catch(() => {});
+  }
+}
 
 // ------------------------------------------------------------------- API ----
 
@@ -392,6 +640,7 @@ function renderCharRail() {
     list.appendChild(li);
   }
   $("#railFoot").textContent = state.characters.length + " character(s)";
+  updateAttachmentBadges();
 }
 
 // ------------------------------------------------------- character form ----
@@ -511,6 +760,7 @@ function renderCharForm() {
     grid.appendChild(fieldEl(def, char, (k, btn) => draftCharacterField(char, k, btn)));
   }
   form.appendChild(grid);
+  form.appendChild(attachmentField("characters", char.id));
 }
 
 async function newCharacter() {
@@ -735,6 +985,7 @@ function renderChapterModal() {
     rowWrap.__item = ch;
     form.appendChild(rowWrap);
   }
+  form.appendChild(attachmentField("chapters", ch.id));
 }
 
 function closeChapterModal() {
@@ -806,6 +1057,7 @@ function renderPlaceForm() {
   const tRow = chipRow("Related themes", state.themes, place.tags.themes, "places");
   tRow.__item = place;
   form.appendChild(tRow);
+  form.appendChild(attachmentField("places", place.id));
 }
 
 async function newPlace() {
@@ -869,6 +1121,7 @@ function renderThemeForm() {
   const pRow = chipRow("Appears in places", state.places, theme.tags.places, "themes");
   pRow.__item = theme;
   form.appendChild(pRow);
+  form.appendChild(attachmentField("themes", theme.id));
 }
 
 async function newTheme() {
@@ -880,6 +1133,72 @@ async function newTheme() {
     renderThemeForm();
   } catch (e) {
     toast("Could not create theme: " + e.message, true);
+  }
+}
+
+// -------------------------------------------------------------- objects ----
+
+function renderObjectList() {
+  const list = $("#objectList");
+  list.innerHTML = "";
+  for (const o of state.objects) {
+    const li = document.createElement("li");
+    li.classList.toggle("selected", o.id === state.sel.objectId);
+    li.innerHTML = esc(o.name || "(untitled)") +
+      (o.type ? '<span class="el-type">' + esc(o.type) + "</span>" : "");
+    li.addEventListener("click", () => {
+      state.sel.objectId = o.id;
+      renderObjectList();
+      renderObjectForm();
+    });
+    list.appendChild(li);
+  }
+  if (!state.objects.length) {
+    const li = document.createElement("li");
+    li.className = "hint";
+    li.textContent = "No objects yet.";
+    list.appendChild(li);
+  }
+}
+
+function renderObjectForm() {
+  const form = $("#objectForm");
+  form.innerHTML = "";
+  const obj = state.objects.find((o) => o.id === state.sel.objectId);
+  if (!obj) { form.classList.add("hidden"); return; }
+  form.classList.remove("hidden");
+  obj.__collection = "objects";
+
+  const grid = document.createElement("div");
+  grid.className = "field-grid";
+  for (const def of OBJECT_FIELDS) {
+    grid.appendChild(fieldEl(def, obj, (k, btn) => draftObjectField(obj, k, btn)));
+  }
+  form.appendChild(grid);
+
+  obj.tags = obj.tags || {};
+  obj.tags.characters = obj.tags.characters || [];
+  const cRow = chipRow("Associated characters", state.characters, obj.tags.characters, "objects");
+  cRow.__item = obj;
+  form.appendChild(cRow);
+  form.appendChild(attachmentField("objects", obj.id));
+}
+
+async function draftObjectField(obj, fieldKey, btn) {
+  obj.__collection = "objects";
+  await draftGenericField(obj, fieldKey, OBJECT_FIELDS, btn, "object");
+  renderObjectForm();
+}
+
+async function newObject() {
+  try {
+    const res = await api("upsert", { collection: "objects", item: { name: "", type: OBJECT_TYPES[0] } });
+    state.objects.push(res.item);
+    state.sel.objectId = res.item.id;
+    renderObjectList();
+    renderObjectForm();
+  } catch (e) {
+    toast("Could not create object: " + e.message, true);
   }
 }
 
@@ -904,6 +1223,32 @@ function renderSettingsForm() {
   portInput.type = "number";
   portInput.value = s.lmstudio_port || 1234;
   portInput.min = 1;
+
+  // color theme presets — apply immediately on click
+  const themeField = document.createElement("div");
+  themeField.className = "field";
+  const themeLabel = document.createElement("label");
+  themeLabel.textContent = "Color theme";
+  themeField.appendChild(themeLabel);
+  const themeRow = document.createElement("div");
+  themeRow.className = "tag-row";
+  for (const preset of THEME_PRESETS) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "tag" + ((s.theme || "parchment") === preset.id ? " on" : "");
+    chip.innerHTML =
+      '<span class="swatch-dot" style="background:' + preset.bg + '"></span>' +
+      '<span class="swatch-dot" style="background:' + preset.accent + '"></span> ' +
+      esc(preset.name);
+    chip.addEventListener("click", () => {
+      applyTheme(preset.id);
+      $$(".tag", themeRow).forEach((t) => t.classList.remove("on"));
+      chip.classList.add("on");
+    });
+    themeRow.appendChild(chip);
+  }
+  themeField.appendChild(themeRow);
+  form.appendChild(themeField);
 
   const modelInput = document.createElement("input");
   modelInput.type = "text";
@@ -1037,6 +1382,16 @@ function buildStoryBible() {
     lines.push("");
   }
 
+  lines.push("## Objects"); lines.push("");
+  for (const o of state.objects) {
+    lines.push("### " + (o.name || "(untitled)") + (o.type ? " (" + o.type + ")" : ""));
+    for (const f of OBJECT_FIELDS) {
+      if (f.k === "name" || f.k === "type") continue;
+      if (o[f.k] && String(o[f.k]).trim()) lines.push("- **" + f.label + ":** " + String(o[f.k]).trim());
+    }
+    lines.push("");
+  }
+
   lines.push("## Themes"); lines.push("");
   for (const t of state.themes) {
     lines.push("### " + (t.name || "(untitled)") + (t.category ? " [" + t.category + "]" : ""));
@@ -1063,6 +1418,8 @@ function downloadStoryBible() {
 // ------------------------------------------------------------------ boot ----
 
 async function boot() {
+  await initMediaDb();
+
   // wire tabs
   $$("#tabs .tab").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
 
@@ -1103,9 +1460,10 @@ async function boot() {
   });
   $("#btnDeleteChar").addEventListener("click", deleteSelectedCharacter);
 
-  // wire places / themes
+  // wire places / themes / objects
   $("#btnNewPlace").addEventListener("click", newPlace);
   $("#btnNewTheme").addEventListener("click", newTheme);
+  $("#btnNewObject").addEventListener("click", newObject);
 
   // wire settings
   $("#btnSettings").addEventListener("click", () => {
@@ -1123,6 +1481,7 @@ async function boot() {
     state.places = res.collections.places || [];
     state.themes = res.collections.themes || [];
     state.chapters = res.collections.chapters || [];
+    state.objects = res.collections.objects || [];
     state.settings = res.settings || state.settings;
   } catch (e) {
     toast("Cannot reach the Fiction Studio server: " + e.message, true);
@@ -1132,7 +1491,10 @@ async function boot() {
   renderBoard();
   renderPlaceList();
   renderThemeList();
+  renderObjectList();
   renderCharForm();
+  setThemeAttr(state.settings.theme);
+  updateAttachmentBadges();
   switchTab("storyboard");
 }
 

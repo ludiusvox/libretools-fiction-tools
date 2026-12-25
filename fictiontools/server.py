@@ -32,7 +32,7 @@ PORT_RANGE = 20
 DATA_DIR = Path(os.path.expanduser("~")) / "Documents" / "FictionTools" / "data"
 WEB_DIR = Path(__file__).resolve().parent / "web"
 OUTPUT_TXT = Path(os.path.expanduser("~")) / "Documents" / "lmstudio_output.txt"
-COLLECTIONS = ("characters", "places", "themes", "chapters")
+COLLECTIONS = ("characters", "places", "themes", "chapters", "objects")
 
 _lock = threading.Lock()
 _bound_port = FIRST_PORT
@@ -72,7 +72,7 @@ def save_collection(name, items):
 
 
 def load_settings():
-    defaults = {"lmstudio_port": 1234, "model": "", "story_title": "", "premise": ""}
+    defaults = {"lmstudio_port": 1234, "model": "", "story_title": "", "premise": "", "theme": "parchment"}
     p = DATA_DIR / "settings.json"
     if p.exists():
         try:
@@ -193,10 +193,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"models": [], "error": str(e)})
         elif route in ("/", "/index.html"):
             self._serve_static("index.html")
-        elif route in ("/app.js", "/style.css"):
-            self._serve_static(route.lstrip("/"))
         else:
-            self._json({"error": "not found"}, 404)
+            # any other file under web/ (app.js, style.css, vendor/...)
+            self._serve_static(route.lstrip("/"))
 
     def do_POST(self):
         route = self.path.split("?", 1)[0]
