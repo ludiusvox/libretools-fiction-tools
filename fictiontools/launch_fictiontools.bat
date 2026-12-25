@@ -30,6 +30,11 @@ exit /b 1
 :open
 set /p APPPORT=<"%PORTFILE%"
 REM Prefer an Edge app window (chromeless, feels like a desktop app); fall back to default browser.
-start "" msedge --app=http://127.0.0.1:%APPPORT% 2>nul
-if errorlevel 1 start "" "http://127.0.0.1:%APPPORT%"
+set "EDGE=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
+if not exist "%EDGE%" set "EDGE=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
+if exist "%EDGE%" (
+  start "" "%EDGE%" --app=http://127.0.0.1:%APPPORT%
+) else (
+  start "" "http://127.0.0.1:%APPPORT%"
+)
 exit /b 0
