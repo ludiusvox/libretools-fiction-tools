@@ -379,7 +379,14 @@ function scheduleSave(collection, item) {
       // replace in local state with the server-assigned version
       const arr = state[collection];
       const i = arr.findIndex((x) => x.id === res.item.id);
-      if (i >= 0) arr[i] = res.item; else arr.push(res.item);
+      // MERGE the server echo into the existing object — do NOT replace it.
+      // Replacing orphans the object the form's input listeners and any
+      // in-flight AI draft closure still reference: the diverged object
+      // graphs then silently lose fields on subsequent saves (drafted text
+      // lands on the orphan, the form re-binds to the echo, and the next
+      // save reverts it). Keeping identity stable is what makes the form,
+      // the AI drafts and the save path agree on one object.
+      if (i >= 0) Object.assign(arr[i], res.item); else arr.push(res.item);
       if (collection === "characters") renderRail();
     } catch (e) {
       toast("Save failed: " + e.message, true);
