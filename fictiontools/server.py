@@ -4,7 +4,7 @@
 A tiny stdlib-only local web server powering the Fiction Studio writing tool:
 drag-and-drop ABDCE chapter cards, character sketches, places, themes.
 
-  Data:  %USERPROFILE%\\Documents\\FictionTools\\data\\*.json
+  Data:  %USERPROFILE%\\Documents\\FictionTools\\data\\projects\\<project>\\*.json
   UI:    http://127.0.0.1:8765 (first free port from 8765 upward)
   AI:    LM Studio OpenAI-compatible API (port configurable in Settings)
 
@@ -17,8 +17,11 @@ Run:  python server.py    (or launch_fictiontools.bat)
 
 import json
 import os
+import re
+import shutil
 import sys
 import threading
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime
@@ -33,6 +36,16 @@ DATA_DIR = Path(os.path.expanduser("~")) / "Documents" / "FictionTools" / "data"
 WEB_DIR = Path(__file__).resolve().parent / "web"
 OUTPUT_TXT = Path(os.path.expanduser("~")) / "Documents" / "lmstudio_output.txt"
 COLLECTIONS = ("characters", "places", "themes", "chapters", "objects", "reports")
+
+# Multi-project storage: every project is a directory of collection JSON files
+# under data/projects/<pid>/, listed in data/projects.json. The pre-projects
+# flat layout (data/*.json) is migrated into the "default" project on first run.
+PROJECTS_DIR = DATA_DIR / "projects"
+PROJECTS_INDEX = DATA_DIR / "projects.json"
+GLOBAL_SETTINGS = DATA_DIR / "settings.json"
+DEFAULT_PID = "default"
+PROJECT_ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+PROJECT_SETTINGS_KEYS = ("lmstudio_port", "model", "story_title", "premise")
 
 _lock = threading.Lock()
 _bound_port = FIRST_PORT
@@ -49,12 +62,60 @@ CONTENT_TYPES = {
 
 # ---------------------------------------------------------------- storage --
 
-def _collection_path(name):
-    return DATA_DIR / (name + ".json")
+def _valid_pid(pid):
+    return isinstance(pid, str) and PROJECT_ID_RE.fullmatch(pid) is not None
 
 
-def load_collection(name):
-    p = _collection_path(name)
+def load_index():
+    if PROJECTS_INDEX.exists():
+        try:
+            data = json.loads(PROJECTS_INDEX.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {}
+
+
+def save_index(index):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = PROJECTS_INDEX.with_name(PROJECTS_INDEX.name + ".tmp")
+    tmp.write_text(json.dumps(index, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, PROJECTS_INDEX)
+
+
+def projects_list():
+    """Project index entries for the UI, newest-opened first."""
+    out = []
+    for pid, meta in load_index().items():
+        meta = meta if isinstance(meta, dict) else {}
+        out.append({
+            "id": pid,
+            "name": meta.get("name") or pid,
+            "createdAt": meta.get("createdAt", ""),
+            "lastOpened": meta.get("lastOpened", ""),
+        })
+    out.sort(key=lambda p: p["lastOpened"], reverse=True)
+    return out
+
+
+def touch_project(pid):
+    index = load_index()
+    meta = index.get(pid)
+    if not isinstance(meta, dict):
+        return
+    meta["lastOpened"] = datetime.now().isoformat(timespec="seconds")
+    save_index(index)
+
+
+def _project_dir(pid):
+    if not _valid_pid(pid):
+        raise ValueError("invalid project id")
+    return PROJECTS_DIR / pid
+
+
+def load_collection(pid, name):
+    p = _project_dir(pid) / (name + ".json")
     if not p.exists():
         return []
     try:
@@ -63,34 +124,151 @@ def load_collection(name):
         return []
 
 
-def save_collection(name, items):
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    p = _collection_path(name)
+def save_collection(pid, name, items):
+    pdir = _project_dir(pid)
+    pdir.mkdir(parents=True, exist_ok=True)
+    p = pdir / (name + ".json")
     tmp = p.with_name(p.name + ".tmp")
     tmp.write_text(json.dumps(items, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, p)
 
 
-def load_settings():
-    defaults = {"lmstudio_port": 1234, "model": "", "story_title": "", "premise": "", "theme": "parchment"}
-    p = DATA_DIR / "settings.json"
+def load_project_settings(pid):
+    defaults = {"lmstudio_port": 1234, "model": "", "story_title": "", "premise": ""}
+    p = _project_dir(pid) / "settings.json"
     if p.exists():
         try:
             stored = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(stored, dict):
-                defaults.update(stored)
+                defaults.update({k: stored[k] for k in PROJECT_SETTINGS_KEYS if k in stored})
         except Exception:
             pass
     return defaults
 
 
-def save_settings(new):
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    cur = load_settings()
-    cur.update({k: v for k, v in new.items() if k in cur})
-    (DATA_DIR / "settings.json").write_text(
+def save_project_settings(pid, new):
+    pdir = _project_dir(pid)
+    pdir.mkdir(parents=True, exist_ok=True)
+    cur = load_project_settings(pid)
+    cur.update({k: new[k] for k in PROJECT_SETTINGS_KEYS if k in new})
+    (pdir / "settings.json").write_text(
         json.dumps(cur, indent=2, ensure_ascii=False), encoding="utf-8")
     return cur
+
+
+def load_global_settings():
+    """Appearance settings shared by all projects (currently: theme only)."""
+    cur = {"theme": "parchment"}
+    if GLOBAL_SETTINGS.exists():
+        try:
+            stored = json.loads(GLOBAL_SETTINGS.read_text(encoding="utf-8"))
+            if isinstance(stored, dict) and stored.get("theme"):
+                cur["theme"] = stored["theme"]
+        except Exception:
+            pass
+    return cur
+
+
+def save_global_settings(new):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    cur = load_global_settings()
+    if new.get("theme"):
+        cur["theme"] = new["theme"]
+    GLOBAL_SETTINGS.write_text(
+        json.dumps(cur, indent=2, ensure_ascii=False), encoding="utf-8")
+    return cur
+
+
+def merged_settings(pid):
+    """One settings object for the client: theme is global, the rest per project."""
+    p = load_project_settings(pid)
+    return {
+        "theme": load_global_settings().get("theme", "parchment"),
+        "lmstudio_port": p["lmstudio_port"],
+        "model": p["model"],
+        "story_title": p["story_title"],
+        "premise": p["premise"],
+    }
+
+
+def _migrate_legacy():
+    """One-time move of the old flat data files into projects/default.
+
+    Originals are kept under data/legacy_backup/ so an older checkout can
+    still find them. Aborts cleanly (flat files untouched) if anything
+    fails to parse.
+    """
+    if PROJECTS_INDEX.exists():
+        return
+    legacy = [DATA_DIR / (c + ".json") for c in COLLECTIONS]
+    legacy_settings = DATA_DIR / "settings.json"
+    if not any(p.exists() for p in legacy) and not legacy_settings.exists():
+        return
+    if (PROJECTS_DIR / DEFAULT_PID).exists():
+        return
+
+    # Validate everything before moving anything.
+    parsed = {}
+    for src in legacy:
+        if not src.exists():
+            continue
+        try:
+            items = json.loads(src.read_text(encoding="utf-8"))
+        except Exception as e:
+            print("Migration aborted: %s is not valid JSON (%s)" % (src.name, e),
+                  file=sys.stderr)
+            return
+        if not isinstance(items, list):
+            print("Migration aborted: %s is not a JSON list" % src.name, file=sys.stderr)
+            return
+        parsed[src.name] = items
+    stored = {}
+    if legacy_settings.exists():
+        try:
+            loaded = json.loads(legacy_settings.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                stored = loaded
+        except Exception:
+            stored = {}
+
+    try:
+        backup = DATA_DIR / "legacy_backup"
+        backup.mkdir(parents=True, exist_ok=True)
+        pdir = PROJECTS_DIR / DEFAULT_PID
+        pdir.mkdir(parents=True, exist_ok=True)
+        for fname, items in parsed.items():
+            save_collection(DEFAULT_PID, fname[:-len(".json")], items)
+            os.replace(DATA_DIR / fname, backup / fname)
+        # settings.json splits: theme is global, story fields belong to the project
+        save_global_settings({"theme": stored.get("theme") or "parchment"})
+        save_project_settings(DEFAULT_PID, {
+            "lmstudio_port": stored.get("lmstudio_port", 1234),
+            "model": stored.get("model", ""),
+            "story_title": stored.get("story_title", ""),
+            "premise": stored.get("premise", ""),
+        })
+        if legacy_settings.exists():
+            os.replace(legacy_settings, backup / "settings.json")
+        index = load_index()
+        now = datetime.now().isoformat(timespec="seconds")
+        index[DEFAULT_PID] = {
+            "name": (stored.get("story_title") or "").strip() or "Main project",
+            "createdAt": now,
+            "lastOpened": now,
+        }
+        save_index(index)
+        print("Migrated legacy data into project '%s'" % index[DEFAULT_PID]["name"])
+    except Exception as e:
+        print("Migration failed (%s); flat files left in place." % e, file=sys.stderr)
+
+
+def _ensure_default_project():
+    """Fresh install (no data at all): make sure a default project exists."""
+    index = load_index()
+    if not index:
+        now = datetime.now().isoformat(timespec="seconds")
+        index[DEFAULT_PID] = {"name": "Main project", "createdAt": now, "lastOpened": now}
+        save_index(index)
 
 
 def append_to_output_file(text, label=""):
@@ -180,6 +358,19 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
+    @staticmethod
+    def _pid_from_query(query):
+        """Project id from ?project=, or None when one was given but invalid."""
+        pid = (query.get("project") or [DEFAULT_PID])[0]
+        if not _valid_pid(pid):
+            return None
+        return pid
+
+    @staticmethod
+    def _pid_from_body(body):
+        pid = body.get("project") or DEFAULT_PID
+        return pid if _valid_pid(pid) else None
+
     def _serve_static(self, rel):
         path = (WEB_DIR / rel).resolve()
         if not str(path).startswith(str(WEB_DIR.resolve())) or not path.is_file():
@@ -191,15 +382,26 @@ class Handler(BaseHTTPRequestHandler):
     # -- routes --
     def do_GET(self):
         route = self.path.split("?", 1)[0]
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
         if route == "/api/state":
+            pid = self._pid_from_query(query)
+            if pid is None:
+                self._json({"error": "invalid project id"}, 400)
+                return
             with _lock:
+                touch_project(pid)
                 self._json({
-                    "collections": {c: load_collection(c) for c in COLLECTIONS},
-                    "settings": load_settings(),
+                    "collections": {c: load_collection(pid, c) for c in COLLECTIONS},
+                    "settings": merged_settings(pid),
+                    "projects": projects_list(),
+                    "project": pid,
                     "port": _bound_port,
                 })
+        elif route == "/api/projects":
+            self._json({"projects": projects_list()})
         elif route == "/api/models":
-            port = load_settings().get("lmstudio_port", 1234)
+            pid = self._pid_from_query(query) or DEFAULT_PID
+            port = load_project_settings(pid)["lmstudio_port"]
             try:
                 self._json({"models": lmstudio_models(port)})
             except Exception as e:
@@ -217,11 +419,12 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/upsert":
             coll = body.get("collection")
             item = body.get("item")
-            if coll not in COLLECTIONS or not isinstance(item, dict):
+            pid = self._pid_from_body(body)
+            if coll not in COLLECTIONS or not isinstance(item, dict) or pid is None:
                 self._json({"error": "bad request"}, 400)
                 return
             with _lock:
-                items = load_collection(coll)
+                items = load_collection(pid, coll)
                 if not item.get("id"):
                     item["id"] = uuid.uuid4().hex[:10]
                 now = datetime.now().isoformat(timespec="seconds")
@@ -233,40 +436,46 @@ class Handler(BaseHTTPRequestHandler):
                         break
                 else:
                     items.append(item)
-                save_collection(coll, items)
+                save_collection(pid, coll, items)
             self._json({"ok": True, "item": item, "count": len(items)})
 
         elif route == "/api/delete":
             coll = body.get("collection")
             item_id = body.get("id")
-            if coll not in COLLECTIONS or not item_id:
+            pid = self._pid_from_body(body)
+            if coll not in COLLECTIONS or not item_id or pid is None:
                 self._json({"error": "bad request"}, 400)
                 return
             with _lock:
-                items = [it for it in load_collection(coll) if it.get("id") != item_id]
-                save_collection(coll, items)
+                items = [it for it in load_collection(pid, coll) if it.get("id") != item_id]
+                save_collection(pid, coll, items)
             self._json({"ok": True})
 
         elif route == "/api/reorder":
             coll = body.get("collection")
             order = body.get("order")
-            if coll not in COLLECTIONS or not isinstance(order, list):
+            pid = self._pid_from_body(body)
+            if coll not in COLLECTIONS or not isinstance(order, list) or pid is None:
                 self._json({"error": "bad request"}, 400)
                 return
             with _lock:
-                items = load_collection(coll)
+                items = load_collection(pid, coll)
                 by_id = {it.get("id"): it for it in items}
                 reordered = [by_id[i] for i in order if i in by_id]
                 seen = {it.get("id") for it in reordered}
                 reordered += [it for it in items if it.get("id") not in seen]
-                save_collection(coll, reordered)
+                save_collection(pid, coll, reordered)
             self._json({"ok": True})
 
         elif route == "/api/generate":
             prompt = body.get("prompt") or ""
             system = body.get("system") or None
             max_tokens = int(body.get("max_tokens") or 900)
-            settings = load_settings()
+            pid = self._pid_from_body(body)
+            if pid is None:
+                self._json({"error": "bad request"}, 400)
+                return
+            settings = merged_settings(pid)
             messages = []
             if system:
                 messages.append({"role": "system", "content": system})
@@ -283,9 +492,54 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "error": str(e)}, 502)
 
         elif route == "/api/settings":
+            pid = self._pid_from_body(body)
+            if pid is None:
+                self._json({"error": "bad request"}, 400)
+                return
             with _lock:
-                cur = save_settings(body)
-            self._json({"ok": True, "settings": cur})
+                if body.get("theme"):
+                    save_global_settings(body)
+                save_project_settings(pid, body)
+            self._json({"ok": True, "settings": merged_settings(pid)})
+
+        elif route == "/api/projects":
+            action = body.get("action")
+            with _lock:
+                if action == "create":
+                    name = str(body.get("name") or "").strip()[:80] or "Untitled project"
+                    index = load_index()
+                    pid = "p" + uuid.uuid4().hex[:8]
+                    while pid in index:
+                        pid = "p" + uuid.uuid4().hex[:8]
+                    now = datetime.now().isoformat(timespec="seconds")
+                    index[pid] = {"name": name, "createdAt": now, "lastOpened": now}
+                    save_index(index)
+                    self._json({"ok": True, "project": {"id": pid, "name": name}})
+                elif action == "rename":
+                    pid = body.get("id")
+                    name = str(body.get("name") or "").strip()[:80]
+                    index = load_index()
+                    if not _valid_pid(pid) or pid not in index or not name:
+                        self._json({"error": "bad request"}, 400)
+                        return
+                    index[pid]["name"] = name
+                    save_index(index)
+                    self._json({"ok": True})
+                elif action == "delete":
+                    pid = body.get("id")
+                    index = load_index()
+                    if not _valid_pid(pid) or pid not in index:
+                        self._json({"error": "bad request"}, 400)
+                        return
+                    if len(index) <= 1:
+                        self._json({"error": "cannot delete the only project"}, 400)
+                        return
+                    del index[pid]
+                    save_index(index)
+                    shutil.rmtree(PROJECTS_DIR / pid, ignore_errors=True)
+                    self._json({"ok": True})
+                else:
+                    self._json({"error": "bad request"}, 400)
 
         elif route == "/api/appendtextfile":
             text = body.get("text") or ""
@@ -325,6 +579,11 @@ def main():
     if _already_running():
         print("Fiction Studio is already running (see server_port.txt). Exiting.")
         return
+
+    # Migrate the old flat layout into projects/ only once we know this
+    # process will be THE server (never while an older one is live).
+    _migrate_legacy()
+    _ensure_default_project()
 
     httpd = None
     for port in range(FIRST_PORT, FIRST_PORT + PORT_RANGE):

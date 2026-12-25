@@ -13,9 +13,23 @@ const state = {
   objects: [],
   reports: [],
   settings: { lmstudio_port: 1234, model: "", story_title: "", premise: "" },
+  projects: [],
   sel: { characterId: null, placeId: null, themeId: null, objectId: null },
   tab: "storyboard",
 };
+
+// The project this window has loaded. Each project is its own database on the
+// server (data/projects/<pid>/) with its own IndexedDB media store. Switching
+// projects unloads the current one and loads the new one; two windows can sit
+// on two different projects at the same time.
+let currentProject = "default";
+try {
+  currentProject = localStorage.getItem("fictiontools.project") || "default";
+} catch (e) { /* storage blocked — stay on default */ }
+
+// POST routes whose payload is scoped to currentProject; api() injects the
+// project id automatically (the server treats a missing one as "default").
+const PROJECT_SCOPED_ROUTES = new Set(["upsert", "delete", "reorder", "settings", "generate"]);
 
 const $ = (sel, root) => (root || document).querySelector(sel);
 const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
@@ -130,23 +144,40 @@ function mediaUid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
-function initMediaDb() {
+function mediaDbName(pid) {
+  // The original store keeps its name, so attachments made before projects
+  // existed stay attached to the migrated "default" project. Every other
+  // project gets its own store.
+  return pid === "default" ? "fiction-studio" : "fiction-studio-" + pid;
+}
+
+async function openMediaDbFor(pid) {
   if (typeof Dexie === "undefined") {
     toast("Dexie library failed to load — attachments disabled", true);
-    return Promise.resolve();
+    mediaDb = null;
+    return;
   }
-  mediaDb = new Dexie("fiction-studio");
-  mediaDb.version(1).stores({
+  if (mediaDb) {
+    try { await mediaDb.close(); } catch (e) { /* already closed */ }
+    mediaDb = null;
+  }
+  const db = new Dexie(mediaDbName(pid));
+  db.version(1).stores({
     media: "id, ownerCollection, ownerId, kind, createdAt",
   });
-  return mediaDb.open().then(() => {
+  try {
+    await db.open();
+    mediaDb = db;
     // ask the browser for persistent storage so media isn't evicted
     if (navigator.storage && navigator.storage.persist) {
       navigator.storage.persisted()
         .then((persisted) => { if (!persisted) navigator.storage.persist(); })
         .catch(() => {});
     }
-  }).catch((e) => toast("Media storage unavailable: " + e.message, true));
+  } catch (e) {
+    mediaDb = null;
+    toast("Media storage unavailable: " + e.message, true);
+  }
 }
 
 function kindOf(file) {
@@ -334,6 +365,10 @@ function updateAttachmentBadges() {
 // ------------------------------------------------------------------- API ----
 
 async function api(path, body) {
+  if (body && typeof body === "object" && body.project === undefined &&
+      PROJECT_SCOPED_ROUTES.has(path.split("?")[0])) {
+    body.project = currentProject;
+  }
   const res = await fetch("/api/" + path, {
     method: body ? "POST" : "GET",
     headers: { "Content-Type": "application/json" },
@@ -373,9 +408,13 @@ const dirtyTimers = {};
 function scheduleSave(collection, item) {
   markSaving();
   clearTimeout(dirtyTimers[collection]);
+  // Capture the project NOW: if the user switches projects before the debounce
+  // fires, the pending save must still land in the project the edit was made
+  // in, not the one that gets loaded next.
+  const proj = currentProject;
   dirtyTimers[collection] = setTimeout(async () => {
     try {
-      const res = await api("upsert", { collection, item });
+      const res = await api("upsert", { collection, item, project: proj });
       // replace in local state with the server-assigned version
       const arr = state[collection];
       const i = arr.findIndex((x) => x.id === res.item.id);
@@ -1303,6 +1342,147 @@ async function newObject() {
   }
 }
 
+// -------------------------------------------------------------- projects ----
+
+// Each project is a separate database: server-side JSON collections under
+// data/projects/<pid>/ plus a per-project IndexedDB media store. "Loading" a
+// project fetches its state and opens its media store; "unloading" happens
+// implicitly when another project is loaded or the window closes.
+
+function projectNameOf(pid) {
+  const p = state.projects.find((x) => x.id === pid);
+  return (p && p.name) || pid;
+}
+
+function updateDocTitle() {
+  const name = projectNameOf(currentProject);
+  document.title = (name && name !== "Main project" ? name + " — " : "") + "Fiction Studio";
+}
+
+function renderProjectSelect() {
+  const sel = $("#projectSelect");
+  if (!sel) return;
+  sel.innerHTML = "";
+  for (const p of state.projects) {
+    const o = document.createElement("option");
+    o.value = p.id;
+    o.textContent = p.name || p.id;
+    if (p.id === currentProject) o.selected = true;
+    sel.appendChild(o);
+  }
+}
+
+function revokeAllObjectUrls() {
+  for (const set of containerUrls.values()) {
+    for (const u of set) URL.revokeObjectURL(u);
+  }
+  containerUrls.clear();
+}
+
+async function loadProject(pid) {
+  let res = await api("state?project=" + encodeURIComponent(pid));
+  if (!(res.projects || []).some((p) => p.id === pid)) {
+    // This project no longer exists (deleted from another window) — fall
+    // back to the first project that does.
+    pid = res.projects && res.projects.length ? res.projects[0].id : "default";
+    res = await api("state?project=" + encodeURIComponent(pid));
+  }
+  currentProject = pid;
+  try { localStorage.setItem("fictiontools.project", pid); } catch (e) {}
+  applyProjectState(res);
+  await openMediaDbFor(pid);
+}
+
+async function switchProject(pid) {
+  if (pid === currentProject) return;
+  revokeAllObjectUrls();
+  await loadProject(pid);
+  toast("Loaded project: " + projectNameOf(pid));
+}
+
+function applyProjectState(res) {
+  state.characters = res.collections.characters || [];
+  state.places = res.collections.places || [];
+  state.themes = res.collections.themes || [];
+  state.chapters = res.collections.chapters || [];
+  state.objects = res.collections.objects || [];
+  state.reports = res.collections.reports || [];
+  state.settings = res.settings || state.settings;
+  state.projects = res.projects || [];
+  state.sel = { characterId: null, placeId: null, themeId: null, objectId: null };
+  openChapterId = null;
+  currentReportText = "";
+  $("#chapterModal").classList.add("hidden");
+  $("#reportView").textContent =
+    "Generate a report to see it here. The report is built from every component: chapters (ABDCE), characters, places, themes and objects.";
+  renderProjectSelect();
+  renderRail();
+  renderBoard();
+  renderPlaceList();
+  renderThemeList();
+  renderObjectList();
+  renderCharForm();
+  renderReportSelect();
+  setThemeAttr(state.settings.theme);
+  updateAttachmentBadges();
+  updateDocTitle();
+  $("#saveState").textContent = "";
+}
+
+async function createProject() {
+  const name = prompt("Name for the new project:", "");
+  if (name === null) return;
+  try {
+    const res = await api("projects", { action: "create", name: name.trim() });
+    await loadProject(res.project.id);
+    toast("Project created: " + res.project.name);
+  } catch (e) {
+    toast("Could not create project: " + e.message, true);
+  }
+}
+
+async function renameProject() {
+  const cur = projectNameOf(currentProject);
+  const name = prompt("Rename project:", cur);
+  if (name === null) return;
+  const trimmed = name.trim();
+  if (!trimmed || trimmed === cur) return;
+  try {
+    await api("projects", { action: "rename", id: currentProject, name: trimmed });
+    const res = await api("projects");
+    state.projects = res.projects || [];
+    renderProjectSelect();
+    updateDocTitle();
+    toast("Project renamed");
+  } catch (e) {
+    toast("Rename failed: " + e.message, true);
+  }
+}
+
+async function deleteProject() {
+  if (state.projects.length <= 1) {
+    toast("This is the only project — create another one before deleting it");
+    return;
+  }
+  const doomed = currentProject;
+  const doomedDb = mediaDbName(doomed);
+  if (!confirm("Delete project \"" + projectNameOf(doomed) + "\" and ALL of its chapters, characters, places, themes, objects, reports and attachments?\n\nThis cannot be undone.")) return;
+  try {
+    await api("projects", { action: "delete", id: doomed });
+    // Drop the project's media store too, then load whatever remains.
+    if (mediaDb) { try { await mediaDb.close(); } catch (e) {} mediaDb = null; }
+    await new Promise((resolve) => {
+      const req = indexedDB.deleteDatabase(doomedDb);
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+    revokeAllObjectUrls();
+    await loadProject("default");
+    toast("Project deleted");
+  } catch (e) {
+    toast("Could not delete project: " + e.message, true);
+  }
+}
+
 // ------------------------------------------------------------ settings ----
 
 function renderSettingsForm() {
@@ -1429,7 +1609,7 @@ function renderSettingsForm() {
 
 async function refreshModelList() {
   try {
-    const res = await api("models");
+    const res = await api("models?project=" + encodeURIComponent(currentProject));
     const list = $("#modelList");
     if (!list) return;
     list.innerHTML = "";
@@ -1676,10 +1856,14 @@ function closeReportModal() {
 // ------------------------------------------------------------------ boot ----
 
 async function boot() {
-  await initMediaDb();
-
   // wire tabs
   $$("#tabs .tab").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+
+  // wire project switcher (load/unload databases)
+  $("#projectSelect").addEventListener("change", (e) => switchProject(e.target.value));
+  $("#btnNewProject").addEventListener("click", createProject);
+  $("#btnRenameProject").addEventListener("click", renameProject);
+  $("#btnDeleteProject").addEventListener("click", deleteProject);
 
   // wire rail (follows the active tab: search, "+ New", list, count)
   $("#charSearch").addEventListener("input", renderRail);
@@ -1745,28 +1929,20 @@ async function boot() {
   $("#btnDeleteReport").addEventListener("click", deleteSelectedReport);
   $("#reportSelect").addEventListener("change", loadSelectedReport);
 
-  // load state
+  // load the project this window was last on (loadProject falls back if it
+  // was deleted elsewhere); applyProjectState renders every pane
   try {
-    const res = await api("state");
-    state.characters = res.collections.characters || [];
-    state.places = res.collections.places || [];
-    state.themes = res.collections.themes || [];
-    state.chapters = res.collections.chapters || [];
-    state.objects = res.collections.objects || [];
-    state.reports = res.collections.reports || [];
-    state.settings = res.settings || state.settings;
+    await loadProject(currentProject);
   } catch (e) {
     toast("Cannot reach the Fiction Studio server: " + e.message, true);
+    renderRail();
+    renderBoard();
+    renderPlaceList();
+    renderThemeList();
+    renderObjectList();
+    renderCharForm();
   }
 
-  renderRail();
-  renderBoard();
-  renderPlaceList();
-  renderThemeList();
-  renderObjectList();
-  renderCharForm();
-  setThemeAttr(state.settings.theme);
-  updateAttachmentBadges();
   switchTab("storyboard");
 }
 
