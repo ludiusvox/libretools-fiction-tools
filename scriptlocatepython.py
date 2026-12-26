@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import socket
+import time
 
 def get_lmstudio_output(prompt, port):
     """Function to get output from LMStudio using a specific model"""
@@ -60,27 +61,80 @@ def _fiction_studio_port():
         return 8765  # server.py's first-choice port
 
 
-def _fiction_studio_running():
+def _fiction_studio_healthy(port):
+    """True only if the server on this port actually ANSWERS api requests.
+
+    A bare TCP connect is not enough: a wedged server process can hold the
+    port open while returning empty responses to every request (seen after
+    a reboot on 2026-12-26). The HTTP check tells the two states apart.
+    """
     try:
-        s = socket.create_connection(("127.0.0.1", _fiction_studio_port()), timeout=0.5)
-        s.close()
-        return True
+        req = urllib.request.Request(
+            "http://127.0.0.1:%d/api/state" % port,
+            headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=2) as r:
+            return r.status == 200
     except Exception:
         return False
 
 
+def _kill_stuck_server(port):
+    """Kill whatever PYTHON process is listening on `port` (a wedged server).
+
+    Only processes whose name contains 'python' are touched, so an unrelated
+    app on that port is never killed.
+    """
+    ps = (
+        "$c = Get-NetTCPConnection -LocalPort %d -State Listen -ErrorAction SilentlyContinue; "
+        "if ($c) { $c.OwningProcess | Sort-Object -Unique | ForEach-Object { "
+        "$p = Get-Process -Id $_ -ErrorAction SilentlyContinue; "
+        "if ($p -and $p.ProcessName -like '*python*') { Stop-Process -Id $_ -Force } } }"
+    ) % port
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                       capture_output=True, timeout=30)
+    except Exception:
+        pass
+
+
 def launch_fiction_studio():
-    """Open the Fiction Studio web GUI, starting its server if needed."""
-    if _fiction_studio_running():
-        os.startfile("http://127.0.0.1:%d" % _fiction_studio_port())
+    """Open the Fiction Studio web GUI, starting or REPAIRING its server.
+
+    Self-healing (2026-12-26): the server can come back wedged after a reboot
+    — it holds the port but answers every request with an empty reply
+    (ERR_EMPTY_RESPONSE in the browser). A bare TCP connect cannot see that,
+    so we verify the server actually answers /api/state; if the port is open
+    but silent, the wedged python process is killed and a fresh one started.
+    """
+    port = _fiction_studio_port()
+    if _fiction_studio_healthy(port):
+        os.startfile("http://127.0.0.1:%d" % port)
         return
+
+    # Port open but not answering => wedged server: kill it so the port frees up.
+    wedged = False
+    try:
+        s = socket.create_connection(("127.0.0.1", port), timeout=0.5)
+        s.close()
+        wedged = True
+    except Exception:
+        pass
+    if wedged:
+        _kill_stuck_server(port)
+        time.sleep(1.0)
+
     if os.path.exists(FICTIONTOOLS_LAUNCHER):
         CREATE_NO_WINDOW = 0x08000000
         subprocess.Popen([os.environ.get("COMSPEC", "cmd.exe"), "/c", FICTIONTOOLS_LAUNCHER],
                          creationflags=CREATE_NO_WINDOW)
-    else:
-        # Launcher not found: hope a server is (or will be) on the default port.
-        os.startfile("http://127.0.0.1:%d" % _fiction_studio_port())
+        # The bat opens the app window itself once the server is up; wait for
+        # health so we only fall back to the browser if the launch failed.
+        for _ in range(15):
+            time.sleep(1.0)
+            if _fiction_studio_healthy(port):
+                return
+    # Launcher missing or server never came up: point the browser at the port.
+    os.startfile("http://127.0.0.1:%d" % port)
 
 
 class _FictionStudioListener:
@@ -162,13 +216,13 @@ def create_input_dialog():
 
     # Fiction Studio integration (added 2026-12-25, additive): wire the
     # launcher button, and auto-start the web GUI when the dialog opens —
-    # but only if its server isn't already running, so repeated dialog opens
+    # but only if its server isn't already healthy, so repeated dialog opens
     # don't stack windows. Older dialogs without the button keep working.
     try:
         dialog.getControl("PB_FictionStudio").addActionListener(_FictionStudioListener())
     except Exception:
         pass
-    if not _fiction_studio_running():
+    if not _fiction_studio_healthy(_fiction_studio_port()):
         try:
             launch_fiction_studio()
         except Exception:

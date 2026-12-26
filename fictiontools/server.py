@@ -576,6 +576,16 @@ def main():
     global _bound_port
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
+    # When launched console-less (e.g. the LibreOffice macro starts the bat
+    # with CREATE_NO_WINDOW), pythonw leaves sys.stdout/sys.stderr as None and
+    # every request handler would crash in log_message -> empty HTTP replies
+    # (ERR_EMPTY_RESPONSE) while the port stays open. Give the streams a real
+    # target so the server works no matter how it was started.
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w")
+
     if _already_running():
         print("Fiction Studio is already running (see server_port.txt). Exiting.")
         return
