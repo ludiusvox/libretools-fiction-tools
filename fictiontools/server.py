@@ -310,7 +310,7 @@ def ai_endpoint(settings):
     headers = {"Accept": "application/json"}
     key = (settings.get("api_key") or "").strip()
     if key:
-        headers["Authorization"] = "***" + key
+        headers["Authorization"] = "Bearer " + key
     return base, headers
 
 
