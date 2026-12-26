@@ -12,7 +12,8 @@ const state = {
   chapters: [],
   objects: [],
   reports: [],
-  settings: { lmstudio_port: 1234, model: "", story_title: "", premise: "" },
+  settings: { lmstudio_port: 1234, model: "", story_title: "", premise: "",
+              api_base_url: "", api_key: "" },
   projects: [],
   sel: { characterId: null, placeId: null, themeId: null, objectId: null },
   tab: "storyboard",
@@ -1534,13 +1535,23 @@ function renderSettingsForm() {
   const modelInput = document.createElement("input");
   modelInput.type = "text";
   modelInput.value = s.model || "";
-  modelInput.placeholder = "(empty = first loaded model)";
+  modelInput.placeholder = "(empty = first loaded model; required for remote APIs)";
   const modelList = document.createElement("datalist");
   modelList.id = "modelList";
   modelInput.setAttribute("list", "modelList");
-  form.appendChild(row("LM Studio port", portInput));
+  const apiBaseInput = document.createElement("input");
+  apiBaseInput.type = "text";
+  apiBaseInput.value = s.api_base_url || "";
+  apiBaseInput.placeholder = "empty = local LM Studio — e.g. https://inference-api.nousresearch.com/v1";
+  const apiKeyInput = document.createElement("input");
+  apiKeyInput.type = "password";
+  apiKeyInput.value = s.api_key || "";
+  apiKeyInput.placeholder = "API key for the base URL above (e.g. Nous Portal key)";
+  form.appendChild(row("LM Studio port (used when API base URL is empty)", portInput));
   form.appendChild(row("Model", modelInput));
   form.appendChild(modelList);
+  form.appendChild(row("AI API base URL (empty = local LM Studio)", apiBaseInput));
+  form.appendChild(row("AI API key", apiKeyInput));
 
   const titleInput = document.createElement("input");
   titleInput.type = "text";
@@ -1565,6 +1576,8 @@ function renderSettingsForm() {
         model: modelInput.value.trim(),
         story_title: titleInput.value.trim(),
         premise: premiseInput.value,
+        api_base_url: apiBaseInput.value.trim(),
+        api_key: apiKeyInput.value.trim(),
       });
       state.settings = res.settings;
       toast("Settings saved");

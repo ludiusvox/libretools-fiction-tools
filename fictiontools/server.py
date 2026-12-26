@@ -6,7 +6,9 @@ drag-and-drop ABDCE chapter cards, character sketches, places, themes.
 
   Data:  %USERPROFILE%\\Documents\\FictionTools\\data\\projects\\<project>\\*.json
   UI:    http://127.0.0.1:8765 (first free port from 8765 upward)
-  AI:    LM Studio OpenAI-compatible API (port configurable in Settings)
+  AI:    any OpenAI-compatible endpoint — LM Studio locally by default, or a
+         remote API (e.g. https://inference-api.nousresearch.com/v1 for the
+         Hermes models) via the api_base_url/api_key settings
 
 The existing LibreOffice pipeline files in the repo root are intentionally
 untouched; the only shared artifact is Documents\\lmstudio_output.txt, which
@@ -45,7 +47,8 @@ PROJECTS_INDEX = DATA_DIR / "projects.json"
 GLOBAL_SETTINGS = DATA_DIR / "settings.json"
 DEFAULT_PID = "default"
 PROJECT_ID_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
-PROJECT_SETTINGS_KEYS = ("lmstudio_port", "model", "story_title", "premise")
+PROJECT_SETTINGS_KEYS = ("lmstudio_port", "model", "story_title", "premise",
+                         "api_base_url", "api_key")
 
 _lock = threading.Lock()
 _bound_port = FIRST_PORT
@@ -134,7 +137,8 @@ def save_collection(pid, name, items):
 
 
 def load_project_settings(pid):
-    defaults = {"lmstudio_port": 1234, "model": "", "story_title": "", "premise": ""}
+    defaults = {"lmstudio_port": 1234, "model": "", "story_title": "", "premise": "",
+                "api_base_url": "", "api_key": ""}
     p = _project_dir(pid) / "settings.json"
     if p.exists():
         try:
@@ -188,6 +192,8 @@ def merged_settings(pid):
         "model": p["model"],
         "story_title": p["story_title"],
         "premise": p["premise"],
+        "api_base_url": p["api_base_url"],
+        "api_key": p["api_key"],
     }
 
 
@@ -282,18 +288,43 @@ def append_to_output_file(text, label=""):
     return str(OUTPUT_TXT)
 
 
-# ----------------------------------------------------------------- LM Studio --
+# ------------------------------------------- AI endpoint (LM Studio or any
+# OpenAI-compatible API, e.g. the Nous/Hermes inference API) -----------------
 
-def lmstudio_models(port):
-    url = "http://%s:%d/v1/models" % (HOST, port)
-    req = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=5) as r:
+def ai_endpoint(settings):
+    """Resolve the OpenAI-compatible endpoint for these settings.
+
+    api_base_url set   -> remote API (e.g. https://inference-api.nousresearch.com
+                          for the Hermes models); "/v1" is appended automatically
+                          when the user leaves it off. An api_key becomes a
+                          Bearer token.
+    api_base_url empty -> local LM Studio at http://HOST:lmstudio_port (legacy).
+
+    Returns (base_url, headers).
+    """
+    base = (settings.get("api_base_url") or "").strip().rstrip("/")
+    if not base:
+        base = "http://%s:%s" % (HOST, settings.get("lmstudio_port") or 1234)
+    if not base.endswith("/v1"):
+        base += "/v1"
+    headers = {"Accept": "application/json"}
+    key = (settings.get("api_key") or "").strip()
+    if key:
+        headers["Authorization"] = "***" + key
+    return base, headers
+
+
+def lmstudio_models(settings):
+    base, headers = ai_endpoint(settings)
+    req = urllib.request.Request(base + "/models", headers=headers)
+    with urllib.request.urlopen(req, timeout=15) as r:
         data = json.loads(r.read().decode("utf-8"))
     return [m.get("id", "") for m in data.get("data", []) if m.get("id")]
 
 
-def lmstudio_chat(messages, port, model=None, max_tokens=900, temperature=0.7):
-    url = "http://%s:%d/v1/chat/completions" % (HOST, port)
+def lmstudio_chat(messages, settings, model=None, max_tokens=900, temperature=0.7):
+    base, headers = ai_endpoint(settings)
+    url = base + "/chat/completions"
     payload = {
         "messages": messages,
         "max_tokens": max_tokens,
@@ -302,7 +333,7 @@ def lmstudio_chat(messages, port, model=None, max_tokens=900, temperature=0.7):
     }
     if model:
         payload["model"] = model
-    data = _lm_post(url, payload)
+    data = _lm_post(url, payload, headers)
     choice = data["choices"][0]
     content = choice["message"].get("content")
     # Reasoning models can burn the whole max_tokens budget on internal
@@ -310,16 +341,19 @@ def lmstudio_chat(messages, port, model=None, max_tokens=900, temperature=0.7):
     # Retry once with a bigger budget in that case.
     if (not content or not str(content).strip()) and choice.get("finish_reason") == "length":
         payload["max_tokens"] = min(int(max_tokens) * 3 + 500, 32000)
-        data = _lm_post(url, payload)
+        data = _lm_post(url, payload, headers)
         choice = data["choices"][0]
     return choice["message"].get("content") or ""
 
 
-def _lm_post(url, payload):
+def _lm_post(url, payload, headers=None):
+    h = {"Content-Type": "application/json"}
+    if headers:
+        h.update(headers)
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers=h,
     )
     with urllib.request.urlopen(req, timeout=600) as r:
         return json.loads(r.read().decode("utf-8"))
@@ -401,11 +435,22 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"projects": projects_list()})
         elif route == "/api/models":
             pid = self._pid_from_query(query) or DEFAULT_PID
-            port = load_project_settings(pid)["lmstudio_port"]
             try:
-                self._json({"models": lmstudio_models(port)})
+                self._json({"models": lmstudio_models(load_project_settings(pid))})
             except Exception as e:
                 self._json({"models": [], "error": str(e)})
+        elif route == "/v1/models":
+            # OpenAI-compatible shim so clients that only know
+            # "http://localhost:<port>/v1/..." (e.g. the LibreOffice Writer
+            # plugin) can use the project's configured AI provider — including
+            # a remote API like Nous/Hermes — by pointing at this port.
+            pid = self._pid_from_query(query) or DEFAULT_PID
+            try:
+                models = lmstudio_models(load_project_settings(pid))
+                self._json({"object": "list",
+                           "data": [{"id": m, "object": "model"} for m in models]})
+            except Exception as e:
+                self._json({"error": {"message": str(e), "type": "upstream_error"}}, 502)
         elif route in ("/", "/index.html"):
             self._serve_static("index.html")
         else:
@@ -483,7 +528,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 text = lmstudio_chat(
                     messages,
-                    int(settings.get("lmstudio_port") or 1234),
+                    settings,
                     model=settings.get("model") or None,
                     max_tokens=max_tokens,
                 )
@@ -549,6 +594,44 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True, "path": path})
             except Exception as e:
                 self._json({"ok": False, "error": str(e)}, 500)
+
+        elif route == "/v1/chat/completions":
+            # OpenAI-compatible shim (see /v1/models above): lets any client
+            # that speaks the OpenAI format and only knows a localhost port —
+            # e.g. scriptlocatepython.py's get_lmstudio_output() — use the
+            # project's configured AI provider, remote (Hermes API) or local.
+            pid = self._pid_from_body(body) or DEFAULT_PID
+            settings = load_project_settings(pid)
+            # A client that sends no model (e.g. the Writer plugin) falls back
+            # to the project's configured model — remote APIs require one.
+            effective_model = body.get("model") or settings.get("model") or None
+            messages = body.get("messages")
+            if not isinstance(messages, list) or not messages:
+                self._json({"error": {"message": "messages are required",
+                                      "type": "invalid_request_error"}}, 400)
+                return
+            try:
+                text = lmstudio_chat(
+                    messages,
+                    settings,
+                    model=effective_model,
+                    max_tokens=int(body.get("max_tokens") or 900),
+                    temperature=float(body.get("temperature", 0.7)),
+                )
+                self._json({
+                    "id": "fs-" + uuid.uuid4().hex[:10],
+                    "object": "chat.completion",
+                    "created": int(datetime.now().timestamp()),
+                    "model": effective_model or "",
+                    "choices": [{"index": 0,
+                                 "message": {"role": "assistant", "content": text},
+                                 "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 0, "completion_tokens": 0,
+                              "total_tokens": 0},
+                })
+            except Exception as e:
+                self._json({"error": {"message": str(e),
+                                      "type": "upstream_error"}}, 502)
 
         else:
             self._json({"error": "not found"}, 404)

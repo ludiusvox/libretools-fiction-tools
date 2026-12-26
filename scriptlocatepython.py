@@ -6,10 +6,20 @@ import json
 import os
 import subprocess
 import socket
+import sys
 import time
 
+IS_WINDOWS = sys.platform.startswith("win")
+
 def get_lmstudio_output(prompt, port):
-    """Function to get output from LMStudio using a specific model"""
+    """Function to get output from LMStudio using a specific model.
+
+    Note: the port may also point at the Fiction Studio server itself
+    (~/Documents/FictionTools/data/server_port.txt, usually 8765) — its
+    /v1/chat/completions shim forwards to whichever AI provider is
+    configured in Fiction Studio settings (local LM Studio OR a remote
+    API such as the Nous/Hermes inference API).
+    """
     lmstudio_url = f"http://localhost:{port}/v1/chat/completions"
 
     payload = json.dumps({
@@ -47,8 +57,15 @@ def write_to_desktop(filename, content):
 # --- Fiction Studio web GUI integration (added 2026-12-25) ---
 # The dialog's "Open Fiction Studio" button (and the auto-launch on dialog
 # open) start the local Fiction Studio web app if needed and open it.
-FICTIONTOOLS_DIR = r"C:\repositories\NorthCarolinaUSAChapter_LibreToolsAIAssistantPlugin_AdditionalFictionTools\fictiontools"
-FICTIONTOOLS_LAUNCHER = os.path.join(FICTIONTOOLS_DIR, "launch_fictiontools.bat")
+if IS_WINDOWS:
+    FICTIONTOOLS_DIR = r"C:\repositories\NorthCarolinaUSAChapter_LibreToolsAIAssistantPlugin_AdditionalFictionTools\fictiontools"
+    FICTIONTOOLS_LAUNCHER = os.path.join(FICTIONTOOLS_DIR, "launch_fictiontools.bat")
+else:
+    # Linux/Crostini: chromebook/install.sh puts the app in
+    # ~/.local/share/fictiontools and the launcher in ~/.local/bin.
+    FICTIONTOOLS_DIR = os.environ.get("FICTIONTOOLS_DIR") or os.path.join(
+        os.path.expanduser("~"), ".local", "share", "fictiontools")
+    FICTIONTOOLS_LAUNCHER = os.path.join(os.path.expanduser("~"), ".local", "bin", "fictiontools")
 FICTIONTOOLS_PORTFILE = os.path.join(os.path.expanduser("~"), "Documents", "FictionTools", "data", "server_port.txt")
 
 
@@ -84,6 +101,11 @@ def _kill_stuck_server(port):
     Only processes whose name contains 'python' are touched, so an unrelated
     app on that port is never killed.
     """
+    if not IS_WINDOWS:
+        # PowerShell-based kill is Windows-only. On Linux a wedged server is
+        # handled the same way server.py handles any port collision: it binds
+        # the next free port and rewrites server_port.txt.
+        return
     ps = (
         "$c = Get-NetTCPConnection -LocalPort %d -State Listen -ErrorAction SilentlyContinue; "
         "if ($c) { $c.OwningProcess | Sort-Object -Unique | ForEach-Object { "
@@ -97,6 +119,17 @@ def _kill_stuck_server(port):
         pass
 
 
+def _open_browser(url):
+    """Open a URL in the default browser on either platform."""
+    if IS_WINDOWS:
+        os.startfile(url)
+        return
+    try:
+        subprocess.Popen(["xdg-open", url])
+    except Exception:
+        print("Open this address in your browser: %s" % url)
+
+
 def launch_fiction_studio():
     """Open the Fiction Studio web GUI, starting or REPAIRING its server.
 
@@ -108,7 +141,7 @@ def launch_fiction_studio():
     """
     port = _fiction_studio_port()
     if _fiction_studio_healthy(port):
-        os.startfile("http://127.0.0.1:%d" % port)
+        _open_browser("http://127.0.0.1:%d" % port)
         return
 
     # Port open but not answering => wedged server: kill it so the port frees up.
@@ -124,17 +157,20 @@ def launch_fiction_studio():
         time.sleep(1.0)
 
     if os.path.exists(FICTIONTOOLS_LAUNCHER):
-        CREATE_NO_WINDOW = 0x08000000
-        subprocess.Popen([os.environ.get("COMSPEC", "cmd.exe"), "/c", FICTIONTOOLS_LAUNCHER],
-                         creationflags=CREATE_NO_WINDOW)
-        # The bat opens the app window itself once the server is up; wait for
+        if IS_WINDOWS:
+            CREATE_NO_WINDOW = 0x08000000
+            subprocess.Popen([os.environ.get("COMSPEC", "cmd.exe"), "/c", FICTIONTOOLS_LAUNCHER],
+                             creationflags=CREATE_NO_WINDOW)
+        else:
+            subprocess.Popen([FICTIONTOOLS_LAUNCHER])
+        # The launcher opens the app itself once the server is up; wait for
         # health so we only fall back to the browser if the launch failed.
         for _ in range(15):
             time.sleep(1.0)
             if _fiction_studio_healthy(port):
                 return
     # Launcher missing or server never came up: point the browser at the port.
-    os.startfile("http://127.0.0.1:%d" % port)
+    _open_browser("http://127.0.0.1:%d" % port)
 
 
 class _FictionStudioListener:

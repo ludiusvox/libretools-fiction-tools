@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fiction Studio — AI fiction writing for Chromebooks</title>
+<meta name="description" content="Fiction Studio: ABDCE storyboard fiction-writing app with AI drafts. Installs on a Chromebook (Crostini) or any Linux in one command. Uses the Nous/Hermes models API or local LM Studio.">
+<style>
+  :root{
+    --bg:#f7f1e3; --card:#fffdf6; --ink:#2b2620; --muted:#6f675c;
+    --accent:#8a3324; --accent-ink:#fffdf6; --line:#e4dac6; --code:#2b2620;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#1c1a17; --card:#26231f; --ink:#e9e2d4; --muted:#a89e8d;
+      --accent:#c96f5c; --accent-ink:#1c1a17; --line:#3a352e; --code:#141210;
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:860px;margin:0 auto;padding:48px 20px 64px}
+  header{margin-bottom:36px}
+  h1{font-size:2.1rem;margin:0 0 6px;letter-spacing:-.01em}
+  .sub{color:var(--muted);margin:0;font-size:1.05rem}
+  h2{font-size:1.15rem;margin:36px 0 10px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;
+        padding:18px 20px;margin:14px 0}
+  .oneliner{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}
+  .oneliner code{flex:1 1 420px;background:var(--code);color:#f3ead7;border-radius:8px;
+        padding:12px 14px;font-size:.92rem;overflow-x:auto;white-space:pre}
+  button{background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;
+        padding:10px 16px;font-size:.95rem;cursor:pointer}
+  button:hover{filter:brightness(1.08)}
+  ul{margin:8px 0;padding-left:22px}
+  li{margin:4px 0}
+  a{color:var(--accent)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+  .step{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .step b{display:block;margin-bottom:4px}
+  code.inline{background:var(--code);color:#f3ead7;border-radius:5px;padding:1px 6px;font-size:.88em}
+  footer{margin-top:44px;color:var(--muted);font-size:.9rem;border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Fiction Studio</h1>
+  <p class="sub">AI-assisted fiction writing — ABDCE storyboard, character sketches,
+     places, themes, objects, and one-click AI drafts. Built for the
+     &ldquo;North Carolina, USA Chapter&rdquo; LibreTools effort by the Omdena community.</p>
+</header>
+
+<div class="card">
+  <h2 style="margin-top:0">Install on a Chromebook (Crostini) or any Linux</h2>
+  <p>Open the Chromebook&rsquo;s Linux terminal (<strong>Crostini</strong>: press
+     <code class="inline">Ctrl+Alt+T</code>, type <code class="inline">shell</code>, then
+     <strong>Enter</strong>) and run:</p>
+  <div class="oneliner">
+    <code id="cmd">curl -fsSL https://ludiusvox.github.io/libretools-fiction-tools/install.sh | bash</code>
+    <button onclick="copyCmd()">Copy</button>
+  </div>
+  <p style="color:var(--muted);margin-bottom:0">The script downloads the app from GitHub,
+     installs LibreOffice Writer + the Python UNO bridge, and sets up a
+     <code class="inline">fictiontools</code> command and app-launcher shortcut.
+     Add <code class="inline">--web-only</code> to skip the LibreOffice step.</p>
+</div>
+
+<h2>Connect your AI provider</h2>
+<div class="grid">
+  <div class="step"><b>1. Get a key</b>Create an account at
+    <a href="https://portal.nousresearch.com">portal.nousresearch.com</a>, add credits,
+    and generate an API key.</div>
+  <div class="step"><b>2. Settings</b>In Fiction Studio open Settings and set
+    API base URL <code class="inline">https://inference-api.nousresearch.com/v1</code>,
+    paste your key, and pick a model (e.g. <code class="inline">Hermes-4.3-36B</code>).</div>
+  <div class="step"><b>3. Or stay local</b>Leave the base URL empty to use
+    <a href="https://lmstudio.ai">LM Studio</a> on the same machine — the app
+    keeps working exactly as before.</div>
+</div>
+
+<h2>What you get</h2>
+<ul>
+  <li><strong>ABDCE storyboard</strong> — drag-and-drop chapter cards (Action, Background,
+      Development, Climax, Ending), per-field AI drafts</li>
+  <li><strong>Character sketches, places, themes, objects</strong> — searchable collections
+      with media attachments</li>
+  <li><strong>Story Report</strong> — a developmental-editor pass over your whole story bible</li>
+  <li><strong>Multi-project</strong> — each story gets its own database</li>
+  <li><strong>LibreOffice Writer plugin</strong> — the original LibreTools dialog pipeline
+      (Windows and Linux)</li>
+</ul>
+
+<h2>Links</h2>
+<ul>
+  <li>Source: <a href="https://github.com/ludiusvox/libretools-fiction-tools">github.com/ludiusvox/libretools-fiction-tools</a></li>
+  <li>Original repo (DagsHub): <a href="https://dagshub.com/ludiusvox/NorthCarolinaUSAChapter_LibreToolsAIAssistantPlugin_AdditionalFictionTools">dagshub.com/ludiusvox</a></li>
+  <li>Omdena chapter install docs: <a href="https://omdenaai.github.io/Omdena-NorthCarolina-Libretools/">omdenaai.github.io</a></li>
+</ul>
+
+<footer>
+  Your stories stay on your machine — data lives in
+  <code class="inline">~/Documents/FictionTools</code> and the API key is stored only in
+  your local settings file. No telemetry, no account required.
+</footer>
+
+</div>
+<script>
+function copyCmd(){
+  var t = document.getElementById("cmd").textContent;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t).then(function(){ flash("Copied"); },
+      function(){ flash("Select & copy"); });
+  } else { flash("Select & copy"); }
+  function flash(msg){
+    var b = document.querySelector("button"); var old = b.textContent;
+    b.textContent = msg; setTimeout(function(){ b.textContent = old; }, 1200);
+  }
+}
+</script>
+</body>
+</html>
