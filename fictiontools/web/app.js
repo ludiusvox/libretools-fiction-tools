@@ -526,6 +526,7 @@ async function withBusyButton(btn, fn) {
 
 async function draftCharacterField(char, fieldKey, btn) {
   const def = CHARACTER_FIELDS.find((f) => f.k === fieldKey);
+  const base = String(char[fieldKey] == null ? "" : char[fieldKey]).trim();
   const known = CHARACTER_FIELDS
     .filter((f) => f.k !== fieldKey && char[f.k])
     .map((f) => f.label + ": " + truncate(char[f.k], 160))
@@ -536,15 +537,21 @@ async function draftCharacterField(char, fieldKey, btn) {
     (char.name ? "Name: " + char.name + "\n" : "") +
     (char.role ? "Role: " + char.role + "\n" : "") +
     (known ? "Already established:\n" + known + "\n" : "") +
-    "2-4 sentences, concrete and specific. No preamble.";
+    (base
+      ? "Text already in this field (keep its facts and voice, and expand on it):\n" +
+        truncate(base, 1200) + "\n"
+      : "") +
+    (base
+      ? "Use the text above as the base: keep its facts and voice and expand it into 2-4 sentences with new specific detail. Do not contradict it. Return only the finished section, no preamble."
+      : "2-4 sentences, concrete and specific. No preamble.");
   await withBusyButton(btn, async () => {
     try {
       const text = await generate(prompt, 500);
-      if (char[fieldKey] && !confirm("Replace the existing \"" + def.label + "\" text with the AI draft?")) return;
+      if (base && !confirm("Replace the existing \"" + def.label + "\" text with the AI-expanded version? Your text is used as the base.")) return;
       char[fieldKey] = text.trim();
       scheduleSave("characters", char);
       renderCharForm();
-      toast(def.label + " drafted");
+      toast((base ? "Extended " : "Drafted ") + def.label);
     } catch (e) {
       toast("AI error: " + e.message, true);
     }
@@ -554,11 +561,16 @@ async function draftCharacterField(char, fieldKey, btn) {
 async function draftWholeCharacter(char, btn) {
   await withBusyButton(btn, async () => {
     try {
+      const known = CHARACTER_FIELDS
+        .filter((f) => f.k !== "name" && char[f.k])
+        .map((f) => f.label + ": " + truncate(char[f.k], 160))
+        .join("\n");
       const prompt =
         (storyContext() ? storyContext() + "\n" : "") +
         "Create a character sketch for a fiction story.\n" +
         (char.name ? "Character name: " + char.name + "\n" : "") +
         (char.role ? "Role: " + char.role + "\n" : "") +
+        (known ? "Already established (keep these details; fill only the empty keys):\n" + known + "\n" : "") +
         "Return ONLY a JSON object with exactly these keys: " +
         "background, strengths, weaknesses, flaws, quirks, motivation, appearance, voice, relationships, arc, notes. " +
         "Each value: 1-4 sentences, concrete and specific.";
@@ -588,6 +600,7 @@ async function draftWholeCharacter(char, btn) {
 
 async function draftGenericField(item, fieldKey, fieldsDef, btn, kindLabel) {
   const def = fieldsDef.find((f) => f.k === fieldKey);
+  const base = String(item[fieldKey] == null ? "" : item[fieldKey]).trim();
   const known = fieldsDef
     .filter((f) => f.k !== fieldKey && item[f.k])
     .map((f) => f.label + ": " + truncate(item[f.k], 160))
@@ -597,14 +610,20 @@ async function draftGenericField(item, fieldKey, fieldsDef, btn, kindLabel) {
     "Write ONLY the \"" + def.label + "\" section for this " + kindLabel + ".\n" +
     (item.name ? "Name: " + item.name + "\n" : "") +
     (known ? "Already established:\n" + known + "\n" : "") +
-    "2-4 sentences, concrete and specific. No preamble.";
+    (base
+      ? "Text already in this field (keep its facts and voice, and expand on it):\n" +
+        truncate(base, 1200) + "\n"
+      : "") +
+    (base
+      ? "Use the text above as the base: keep its facts and voice and expand it into 2-4 sentences with new specific detail. Do not contradict it. Return only the finished section, no preamble."
+      : "2-4 sentences, concrete and specific. No preamble.");
   await withBusyButton(btn, async () => {
     try {
       const text = await generate(prompt, 500);
-      if (item[fieldKey] && !confirm("Replace the existing \"" + def.label + "\" text with the AI draft?")) return;
+      if (base && !confirm("Replace the existing \"" + def.label + "\" text with the AI-expanded version? Your text is used as the base.")) return;
       item[fieldKey] = text.trim();
       scheduleSave(item.__collection, item);
-      toast(def.label + " drafted");
+      toast((base ? "Extended " : "Drafted ") + def.label);
     } catch (e) {
       toast("AI error: " + e.message, true);
     }
@@ -627,6 +646,7 @@ async function draftThemeField(theme, fieldKey, btn) {
 
 async function draftChapterField(chapter, fieldKey, btn) {
   const def = ABDCE.find((f) => f.k === fieldKey);
+  const base = String(chapter[fieldKey] == null ? "" : chapter[fieldKey]).trim();
   const known = ABDCE
     .filter((f) => f.k !== fieldKey && chapter[f.k])
     .map((f) => f.letter + " (" + f.label + "): " + truncate(chapter[f.k], 200))
@@ -636,15 +656,21 @@ async function draftChapterField(chapter, fieldKey, btn) {
     "Write ONLY the " + def.letter + " beat — \"" + def.label + "\" — for a chapter.\n" +
     (chapter.title ? "Chapter title: " + chapter.title + "\n" : "") +
     (known ? "Other beats already written:\n" + known + "\n" : "") +
-    "2-5 sentences, concrete and specific. No preamble.";
+    (base
+      ? "Text already in this beat (keep its facts and voice, and expand on it):\n" +
+        truncate(base, 1200) + "\n"
+      : "") +
+    (base
+      ? "Use the text above as the base: keep its facts and voice and expand it into 2-5 sentences with new specific detail. Do not contradict it. Return only the finished beat, no preamble."
+      : "2-5 sentences, concrete and specific. No preamble.");
   await withBusyButton(btn, async () => {
     try {
       const text = await generate(prompt, 600);
-      if (chapter[fieldKey] && !confirm("Replace the existing " + def.letter + " beat with the AI draft?")) return;
+      if (base && !confirm("Replace the existing " + def.letter + " beat with the AI-expanded version? Your text is used as the base.")) return;
       chapter[fieldKey] = text.trim();
       scheduleSave("chapters", chapter);
       renderChapterModal();
-      toast(def.letter + " drafted");
+      toast((base ? "Extended " : "Drafted ") + def.letter);
     } catch (e) {
       toast("AI error: " + e.message, true);
     }
@@ -836,7 +862,7 @@ function fieldEl(def, item, onAi) {
     btn.type = "button";
     btn.className = "mini-btn";
     btn.textContent = "✨";
-    btn.title = "Draft this section with the local LLM";
+    btn.title = "Draft this section with the local LLM (uses any text already in the field)";
     btn.addEventListener("click", () => onAi(def.k, btn));
     row.appendChild(btn);
   }
