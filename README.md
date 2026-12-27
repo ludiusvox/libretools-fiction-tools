@@ -11,7 +11,8 @@ community.
 ## What you get
 
 - **ABDCE storyboard** — drag-and-drop chapter cards (Action, Background,
-  Development, Climax, Ending), with per-field AI drafts.
+  Development, Climax, Ending), with per-field AI drafts. Each chapter also
+  has a raw **Body** field under the beats for prose not yet processed.
 - **Characters, places, themes, objects** — searchable cards with
   image/audio/video attachments.
 - **Story Report** — a developmental-editor pass over your whole story bible.

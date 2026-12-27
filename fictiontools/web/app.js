@@ -1161,6 +1161,17 @@ function renderChapterModal() {
   }
   form.appendChild(grid);
 
+  // Raw chapter prose that hasn't been processed into the world yet. Sits
+  // under the structured beats so the two can be told apart.
+  const bodyField = fieldEl({
+    k: "body",
+    label: "Body — unprocessed writing",
+    type: "textarea",
+    placeholder: "Write or paste the raw chapter body here…",
+  }, ch, null);
+  bodyField.classList.add("chapter-body-field");
+  form.appendChild(bodyField);
+
   // notes
   form.appendChild(fieldEl({ k: "notes", label: "Notes", type: "textarea" }, ch, null));
 
@@ -1186,7 +1197,7 @@ async function newChapter() {
   try {
     const res = await api("upsert", {
       collection: "chapters",
-      item: { title: "", status: "planned", number: state.chapters.length + 1 },
+      item: { title: "", status: "planned", number: state.chapters.length + 1, body: "" },
     });
     state.chapters.push(res.item);
     renderBoard();
@@ -1703,6 +1714,7 @@ function buildStoryBible() {
     for (const f of ABDCE) {
       if (ch[f.k] && String(ch[f.k]).trim()) lines.push("- **" + f.letter + " — " + f.label + ":** " + String(ch[f.k]).trim());
     }
+    if (ch.body && String(ch.body).trim()) lines.push("- **Body (unprocessed):** " + String(ch.body).trim());
     if (ch.notes) lines.push("- Notes: " + ch.notes);
     lines.push("");
   });
@@ -2004,7 +2016,7 @@ const HABIT_CONTENT_FIELDS = {
   places: ["description", "sensory", "history", "storyRole", "notes"],
   themes: ["elements", "tension", "question", "arc", "notes"],
   objects: ["description", "appearance", "significance", "notes"],
-  chapters: ["title", "action", "background", "development", "climax", "ending", "notes"],
+  chapters: ["title", "action", "background", "development", "climax", "ending", "body", "notes"],
 };
 
 const habit = {

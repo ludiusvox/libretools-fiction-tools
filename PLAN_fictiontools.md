@@ -130,6 +130,18 @@ Fiction Studio can now hold several independent story projects and load/unload t
   pre-habit backup restore) and jsdom UI tests (yesterday totals, live net
   words, midnight finalization/rollover).
 
+## Chapter raw body field (2026-12-27)
+
+- The chapter editor has a full-width **Body — unprocessed writing** textarea
+  directly under the five ABDCE beats and above Notes.
+- It is stored as `body` on each chapter item (new chapters start with `""`;
+  existing chapters get the field when they are edited). No server schema
+  change — the generic upsert/backup/restore paths carry it.
+- The story-bible export includes it as `Body (unprocessed):`, and the habit
+  word count includes it because it is still writing.
+- Verified by a jsdom UI test covering field placement, autosave, story-bible
+  export, and inclusion in the habit word count.
+
 ## Help, README, and GitHub Pages (2026-12-26)
 
 - **Help button**: the top bar has a **Help** button opening a wide modal with

@@ -387,6 +387,13 @@ body.no-rail #rail { display: none; }
 .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
 @media (max-width: 900px) { .field-grid { grid-template-columns: 1fr; } }
 
+#chapterForm .chapter-body-field {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+#chapterForm .chapter-body-field textarea { min-height: 220px; }
+
 .tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag {
   font-size: 0.75rem;
