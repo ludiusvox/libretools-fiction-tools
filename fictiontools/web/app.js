@@ -415,18 +415,30 @@ function scheduleSave(collection, item) {
   const proj = currentProject;
   dirtyTimers[collection] = setTimeout(async () => {
     try {
+      // Snapshot what the server is about to receive. If a later edit (an AI
+      // draft) changes the item before this response lands, the stale echo
+      // must not overwrite that newer local value.
+      const snapshot = { ...item };
       const res = await api("upsert", { collection, item, project: proj });
       // replace in local state with the server-assigned version
       const arr = state[collection];
       const i = arr.findIndex((x) => x.id === res.item.id);
+      if (i < 0) { arr.push(res.item); return; }
+      const live = arr[i];
       // MERGE the server echo into the existing object — do NOT replace it.
       // Replacing orphans the object the form's input listeners and any
       // in-flight AI draft closure still reference: the diverged object
       // graphs then silently lose fields on subsequent saves (drafted text
       // lands on the orphan, the form re-binds to the echo, and the next
       // save reverts it). Keeping identity stable is what makes the form,
-      // the AI drafts and the save path agree on one object.
-      if (i >= 0) Object.assign(arr[i], res.item); else arr.push(res.item);
+      // the AI drafts and the save path agree on one object. But skip fields
+      // the local item changed after this request's snapshot: an older
+      // save's echo (e.g. the autosave from typing) must not roll back a
+      // newer AI draft.
+      for (const k of Object.keys(res.item)) {
+        if (k in item && item[k] !== snapshot[k]) continue;
+        live[k] = res.item[k];
+      }
       if (collection === "characters") renderRail();
     } catch (e) {
       toast("Save failed: " + e.message, true);
@@ -850,10 +862,10 @@ function fieldEl(def, item, onAi) {
     item[def.k] = input.value;
     scheduleSave(item.__collection, item);
   });
-  input.addEventListener("change", () => {
-    item[def.k] = input.value;
-    scheduleSave(item.__collection, item);
-  });
+  // Deliberately no "change" listener: it can fire again during a re-render
+  // (and after an async AI draft) and write the pre-draft value back over
+  // the field. The input listener above already tracks every keystroke and
+  // schedules the save, so the change event adds nothing but this race.
 
   row.appendChild(input);
 
