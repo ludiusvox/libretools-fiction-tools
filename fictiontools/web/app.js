@@ -12,6 +12,7 @@ const state = {
   chapters: [],
   objects: [],
   reports: [],
+  habits: [],
   settings: { lmstudio_port: 1234, model: "", story_title: "", premise: "",
               api_base_url: "", api_key: "" },
   projects: [],
@@ -408,6 +409,7 @@ function markSaving() {
 const dirtyTimers = {};
 function scheduleSave(collection, item) {
   markSaving();
+  habit.wordsDirty = true;
   clearTimeout(dirtyTimers[collection]);
   // Capture the project NOW: if the user switches projects before the debounce
   // fires, the pending save must still land in the project the edit was made
@@ -450,6 +452,7 @@ async function deleteItem(collection, id) {
   try {
     await api("delete", { collection, id });
     state[collection] = state[collection].filter((x) => x.id !== id);
+    habit.wordsDirty = true;
   } catch (e) {
     toast("Delete failed: " + e.message, true);
   }
@@ -698,7 +701,13 @@ function switchTab(name) {
   $$("#tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".pane").forEach((p) => p.classList.toggle("active", p.id === "pane-" + name));
   $("#charSearch").value = ""; // each tab's rail search starts fresh
-  renderRail();
+  document.body.classList.toggle("no-rail", name === "habit");
+  if (name === "habit") {
+    habitTick();
+    renderHabitPane();
+  } else {
+    renderRail();
+  }
   if (name === "characters") renderCharForm();
 }
 
@@ -1434,6 +1443,8 @@ async function loadProject(pid) {
 
 async function switchProject(pid) {
   if (pid === currentProject) return;
+  if (habit.active) pauseHabit(Date.now());
+  flushHabitNow();
   revokeAllObjectUrls();
   await loadProject(pid);
   toast("Loaded project: " + projectNameOf(pid));
@@ -1446,6 +1457,7 @@ function applyProjectState(res) {
   state.chapters = res.collections.chapters || [];
   state.objects = res.collections.objects || [];
   state.reports = res.collections.reports || [];
+  state.habits = res.collections.habits || [];
   state.settings = res.settings || state.settings;
   state.projects = res.projects || [];
   state.sel = { characterId: null, placeId: null, themeId: null, objectId: null };
@@ -1465,6 +1477,7 @@ function applyProjectState(res) {
   setThemeAttr(state.settings.theme);
   updateAttachmentBadges();
   updateDocTitle();
+  resetHabitTracker();
   $("#saveState").textContent = "";
 }
 
@@ -1980,6 +1993,394 @@ function closeReportModal() {
   $("#reportModal").classList.add("hidden");
 }
 
+// ------------------------------------------------------------ habit log ---
+// One entry per calendar day per project: active foreground time, a cumulative
+// story word count, and the word count at the start of the day. The client
+// owns the clock; the server only persists the entries.
+
+const HABIT_CONTENT_FIELDS = {
+  characters: ["background", "strengths", "weaknesses", "flaws", "quirks", "motivation",
+               "appearance", "voice", "relationships", "arc", "notes"],
+  places: ["description", "sensory", "history", "storyRole", "notes"],
+  themes: ["elements", "tension", "question", "arc", "notes"],
+  objects: ["description", "appearance", "significance", "notes"],
+  chapters: ["title", "action", "background", "development", "climax", "ending", "notes"],
+};
+
+const habit = {
+  dayKey: localDateKey(Date.now()),
+  active: false,
+  lastTick: Date.now(),
+  sessionStart: 0,
+  totalWords: 0,
+  wordsDirty: true,
+  lastWordCount: 0,
+  lastSavedAt: 0,
+  saveTimer: null,
+};
+
+const habitExpanded = new Set();
+let habitSaveTimer = null;
+
+function localDateKey(ts) {
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+
+function shiftDateKey(dateKey, delta) {
+  // Noon avoids the DST edge when shifting whole days.
+  const d = new Date(dateKey + "T12:00:00");
+  d.setDate(d.getDate() + delta);
+  return localDateKey(d.getTime());
+}
+
+function countWords(text) {
+  const t = String(text == null ? "" : text).trim();
+  return t ? t.split(/\s+/).length : 0;
+}
+
+function totalProjectWords() {
+  let total = 0;
+  for (const coll of Object.keys(HABIT_CONTENT_FIELDS)) {
+    const items = state[coll] || [];
+    const keys = HABIT_CONTENT_FIELDS[coll];
+    for (const item of items) {
+      for (const k of keys) total += countWords(item[k]);
+    }
+  }
+  return total;
+}
+
+function getHabitEntry(dateKey) {
+  return state.habits.find((h) => h && h.date === dateKey) || null;
+}
+
+function newHabitEntry(dateKey, words) {
+  const now = new Date().toISOString();
+  return {
+    id: dateKey,
+    date: dateKey,
+    seconds: 0,
+    words,
+    wordsStart: words,
+    sessions: [],
+    closed: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function ensureTodayHabitEntry() {
+  const today = localDateKey(Date.now());
+  const existing = getHabitEntry(today);
+  if (existing) return existing;
+  // Starting a fresh day: baseline the net counter at the current total so
+  // text written before the app was opened isn't charged to today.
+  const entry = newHabitEntry(today, totalProjectWords());
+  state.habits.push(entry);
+  scheduleHabitSave(true);
+  return entry;
+}
+
+function finalizeHabitEntry(entry) {
+  if (!entry || entry.closed) return;
+  entry.closed = true;
+  entry.finalizedAt = new Date().toISOString();
+  entry.updatedAt = entry.finalizedAt;
+}
+
+function addHabitSeconds(seconds) {
+  const e = getHabitEntry(habit.dayKey);
+  if (!e) return;
+  e.seconds = Math.round(((e.seconds || 0) + seconds) * 10) / 10;
+}
+
+function pauseHabit(now) {
+  if (!habit.active) return;
+  const rest = (now - habit.lastTick) / 1000;
+  if (rest > 0) addHabitSeconds(rest);
+  habit.lastTick = now;
+  const e = getHabitEntry(habit.dayKey);
+  if (e && habit.sessionStart) {
+    const secs = Math.round((now - habit.sessionStart) / 1000);
+    if (secs > 0) {
+      e.sessions = e.sessions || [];
+      e.sessions.push({
+        start: new Date(habit.sessionStart).toISOString(),
+        end: new Date(now).toISOString(),
+        seconds: secs,
+      });
+    }
+  }
+  habit.sessionStart = 0;
+  habit.active = false;
+}
+
+function rollHabitDay(newKey) {
+  const now = Date.now();
+  pauseHabit(now);
+  const old = getHabitEntry(habit.dayKey);
+  if (old && !old.closed) finalizeHabitEntry(old);
+  saveHabitEntry(old);
+  const entry = newHabitEntry(newKey, totalProjectWords());
+  state.habits.push(entry);
+  habit.dayKey = newKey;
+  habit.lastTick = now;
+  habit.sessionStart = now;
+  habit.active = document.visibilityState === "visible" && document.hasFocus();
+  habit.wordsDirty = true;
+  scheduleHabitSave(true);
+  renderHabitPane();
+}
+
+function resetHabitTracker() {
+  habit.active = false;
+  habit.sessionStart = 0;
+  habit.lastTick = Date.now();
+  habit.dayKey = localDateKey(Date.now());
+  habit.wordsDirty = true;
+  const today = habit.dayKey;
+  // If the app was closed across midnight, close the last open day using the
+  // snapshot already stored for it (never borrow today's totals).
+  const open = state.habits
+    .filter((h) => h.date < today && !h.closed)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+  if (open) finalizeHabitEntry(open);
+  saveHabitEntry(open);
+  ensureTodayHabitEntry();
+  renderHabitPane();
+}
+
+function syncHabitWordCount() {
+  habit.totalWords = totalProjectWords();
+  habit.wordsDirty = false;
+  habit.lastWordCount = Date.now();
+  const e = getHabitEntry(habit.dayKey);
+  if (e) e.words = habit.totalWords;
+}
+
+function habitNetWords(entry) {
+  if (!entry) return null;
+  const start = Number(entry.wordsStart != null ? entry.wordsStart : (entry.words || 0));
+  return Math.max(0, Number(entry.words || 0) - start);
+}
+
+function formatDuration(seconds) {
+  const total = Math.max(0, Math.round(seconds || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h) return h + "h " + m + "m";
+  if (m) return m + "m " + s + "s";
+  return s + "s";
+}
+
+function formatClock(seconds) {
+  const total = Math.max(0, Math.round(seconds || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+}
+
+function formatClockTime(value) {
+  const d = value instanceof Date ? value : new Date(value);
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function formatLongDate(dateKey) {
+  return new Date(dateKey + "T12:00:00")
+    .toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+}
+
+function formatShortDate(dateKey) {
+  return new Date(dateKey + "T12:00:00")
+    .toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+function renderSessionLines(sessions, live) {
+  if (!sessions || !sessions.length) {
+    return '<span class="hint">' + (live ? "No session logged yet." : "No sessions logged.") + "</span>";
+  }
+  const shown = sessions.slice(-5);
+  let html = shown.map((s) =>
+    '<div class="habit-session-line"><span class="habit-session-time">' +
+    formatClockTime(s.start) + " – " + formatClockTime(s.end) +
+    '</span> <span class="hint">· ' + formatDuration(s.seconds) + "</span></div>"
+  ).join("");
+  if (sessions.length > shown.length) {
+    html += '<div class="hint">+' + (sessions.length - shown.length) + " earlier session(s)</div>";
+  }
+  return html;
+}
+
+function habitDetailHtml(entry, isToday) {
+  if (!entry) return '<div class="habit-detail-line">No entry for this day.</div>';
+  const live = isToday && habit.active && habit.sessionStart;
+  let html =
+    '<div class="habit-detail-line"><strong>' + formatDuration(entry.seconds) +
+    "</strong> tracked · <strong>" + habitNetWords(entry).toLocaleString() +
+    "</strong> words written</div>";
+  if (live) {
+    html += '<div class="habit-detail-line">Live session · since ' +
+      formatClockTime(habit.sessionStart) + " · " +
+      formatDuration((Date.now() - habit.sessionStart) / 1000) + "</div>";
+  }
+  const sessions = entry.sessions || [];
+  if (!sessions.length && !live) {
+    html += '<div class="habit-detail-line">No sessions logged.</div>';
+  }
+  for (const s of sessions) {
+    html += '<div class="habit-detail-line">' + formatClockTime(s.start) + " – " +
+      formatClockTime(s.end) +
+      ' <span class="hint">· ' + formatDuration(s.seconds) + "</span></div>";
+  }
+  return html;
+}
+
+function renderHabitLog() {
+  const wrap = $("#habitLog");
+  if (!wrap) return;
+  const todayKey = localDateKey(Date.now());
+  const dates = [];
+  for (let i = 0; i < 14; i += 1) dates.push(shiftDateKey(todayKey, -i));
+  const entries = dates.map((d) => getHabitEntry(d));
+  if (!entries.some(Boolean)) {
+    wrap.innerHTML = '<div class="habit-empty">No habit log yet. Keep this window open and focused while you write — time and words will be logged here.</div>';
+    return;
+  }
+  wrap.innerHTML = dates.map((d, i) => {
+    const e = entries[i];
+    const isToday = i === 0;
+    const expanded = habitExpanded.has(d);
+    const sessions = e ? (e.sessions || []) : [];
+    const sessionCount = sessions.length + (isToday && habit.active && habit.sessionStart ? 1 : 0);
+    return '<div class="habit-log-row' + (isToday ? " today" : "") + (expanded ? " expanded" : "") +
+      '" data-date="' + d + '">' +
+      '<span class="habit-log-day">' + formatShortDate(d) + (isToday ? ' <b>today</b>' : "") + "</span>" +
+      '<span class="habit-log-time">' + (e ? formatDuration(e.seconds) : "—") + "</span>" +
+      '<span class="habit-log-words">' + (e ? habitNetWords(e).toLocaleString() : "—") + " words</span>" +
+      '<span class="habit-log-sessions">' + sessionCount + (sessionCount === 1 ? " session" : " sessions") + "</span>" +
+      '<span class="habit-log-chevron">' + (expanded ? "▾" : "▸") + "</span>" +
+      "</div>" +
+      '<div class="habit-log-detail' + (expanded ? "" : " hidden") + '">' +
+      habitDetailHtml(e, isToday) + "</div>";
+  }).join("");
+}
+
+function renderHabitPane() {
+  const now = Date.now();
+  if (localDateKey(now) > habit.dayKey) {
+    rollHabitDay(localDateKey(now));
+    return;
+  }
+  const todayKey = localDateKey(now);
+  const yKey = shiftDateKey(todayKey, -1);
+  if (habit.wordsDirty) syncHabitWordCount();
+  const today = ensureTodayHabitEntry();
+  const yest = getHabitEntry(yKey);
+
+  $("#habitYesterdayDate").textContent = formatLongDate(yKey);
+  $("#habitTodayDate").textContent = formatLongDate(todayKey);
+  $("#habitYesterdayTime").textContent = yest ? formatDuration(yest.seconds) : "—";
+  $("#habitYesterdayWords").textContent = yest ? habitNetWords(yest).toLocaleString() : "—";
+  $("#habitYesterdaySessions").innerHTML = yest
+    ? renderSessionLines(yest.sessions || [], false)
+    : '<span class="hint">No log for yesterday.</span>';
+
+  $("#habitTodayTime").textContent = formatClock(today.seconds);
+  $("#habitTodayWords").textContent = habitNetWords(today).toLocaleString();
+  let liveText;
+  if (habit.active && habit.sessionStart) {
+    liveText = "Live session · started " + formatClockTime(habit.sessionStart);
+  } else {
+    const sessions = today.sessions || [];
+    liveText = sessions.length
+      ? "Last session ended " + formatClockTime(sessions[sessions.length - 1].end)
+      : "No session yet";
+  }
+  $("#habitTodaySession").textContent = liveText;
+  $("#habitStoryTotal").textContent = "Story total: " + habit.totalWords.toLocaleString() + " words";
+  renderHabitLog();
+}
+
+function scheduleHabitSave(immediate) {
+  if (habit.saveTimer) {
+    clearTimeout(habit.saveTimer);
+    habit.saveTimer = null;
+  }
+  if (!immediate) {
+    habit.saveTimer = setTimeout(() => {
+      habit.saveTimer = null;
+      flushHabitSave();
+    }, 2000);
+    return;
+  }
+  flushHabitSave();
+}
+
+function saveHabitEntry(entry) {
+  if (!entry) return Promise.resolve();
+  entry.updatedAt = new Date().toISOString();
+  return api("upsert", { collection: "habits", item: entry })
+    .then((res) => {
+      if (res && res.item && res.item.updatedAt) entry.updatedAt = res.item.updatedAt;
+    })
+    .catch(() => { /* the next tick retries */ });
+}
+
+function flushHabitSave() {
+  const today = localDateKey(Date.now());
+  if (today > habit.dayKey) {
+    rollHabitDay(today);
+    return;
+  }
+  const e = getHabitEntry(habit.dayKey);
+  if (!e) return;
+  habit.lastSavedAt = Date.now();
+  saveHabitEntry(e);
+}
+
+function flushHabitNow() {
+  const today = localDateKey(Date.now());
+  if (today > habit.dayKey) {
+    rollHabitDay(today);
+    return;
+  }
+  syncHabitWordCount();
+  if (habit.active) pauseHabit(Date.now());
+  flushHabitSave();
+}
+
+function habitTick() {
+  const now = Date.now();
+  const day = localDateKey(now);
+  if (day !== habit.dayKey) rollHabitDay(day);
+
+  const active = document.visibilityState === "visible" && document.hasFocus();
+  if (active) {
+    if (!habit.active) {
+      habit.active = true;
+      habit.lastTick = now;
+      habit.sessionStart = now;
+    } else if (now > habit.lastTick) {
+      addHabitSeconds((now - habit.lastTick) / 1000);
+      habit.lastTick = now;
+    }
+  } else if (habit.active) {
+    pauseHabit(now);
+  }
+
+  if (habit.wordsDirty || now - habit.lastWordCount > 60000) syncHabitWordCount();
+
+  const e = getHabitEntry(habit.dayKey);
+  if (!e) ensureTodayHabitEntry();
+  else if (now - habit.lastSavedAt > 20000) flushHabitSave();
+
+  if ($("#pane-habit").classList.contains("active")) renderHabitPane();
+}
+
 // ------------------------------------------------------------------ boot ----
 
 async function boot() {
@@ -2070,6 +2471,42 @@ async function boot() {
   $("#btnAppendReport").addEventListener("click", appendCurrentReport);
   $("#btnDeleteReport").addEventListener("click", deleteSelectedReport);
   $("#reportSelect").addEventListener("change", loadSelectedReport);
+
+  // wire habit log: click a day to expand its session detail
+  $("#habitLog").addEventListener("click", (e) => {
+    const row = e.target.closest(".habit-log-row");
+    if (!row) return;
+    const d = row.dataset.date;
+    if (habitExpanded.has(d)) habitExpanded.delete(d);
+    else habitExpanded.add(d);
+    renderHabitPane();
+  });
+
+  // The habit clock runs for the whole window, not just this tab: time is
+  // counted only while the window is visible and focused, and the log is
+  // persisted periodically so closing the app doesn't lose the day.
+  setInterval(habitTick, 5000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      if (habit.active) pauseHabit(Date.now());
+      flushHabitNow();
+    } else {
+      habit.lastTick = Date.now();
+      habitTick();
+    }
+  });
+  window.addEventListener("blur", () => {
+    if (habit.active) pauseHabit(Date.now());
+    flushHabitNow();
+  });
+  window.addEventListener("focus", () => {
+    habit.lastTick = Date.now();
+    habitTick();
+  });
+  window.addEventListener("pagehide", () => {
+    if (habit.active) pauseHabit(Date.now());
+    flushHabitNow();
+  });
 
   // load the project this window was last on (loadProject falls back if it
   // was deleted elsewhere); applyProjectState renders every pane

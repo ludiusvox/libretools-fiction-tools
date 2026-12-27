@@ -15,6 +15,9 @@ community.
 - **Characters, places, themes, objects** — searchable cards with
   image/audio/video attachments.
 - **Story Report** — a developmental-editor pass over your whole story bible.
+- **Habit menu** — a daily log of writing time and words, tracked while the
+  app window is open and focused; each day is finalized when it ends or when
+  the app is reopened.
 - **Multi-project** — each story gets its own database; switch from the top bar.
 - **Database backup/restore** — **Save database** in the top bar downloads the
   entire database (every project, all collections, settings, and the global
@@ -144,7 +147,7 @@ remote API too: point its Port field at the Fiction Studio server port (see
 ## Database backup & restore
 
 - **Save database** (top bar) downloads one JSON file with every project, all
-  six collections, per-project settings, and the global theme. The filename
+  every collection, per-project settings, and the global theme. The filename
   includes the date/time, e.g.
   `fiction-studio-database-2026-12-26_1920.json`.
 - Keep the file in cloud storage or a backup folder. Keep more than one dated

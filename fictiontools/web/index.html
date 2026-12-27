@@ -24,6 +24,7 @@
     <button class="tab" data-tab="places">Places</button>
     <button class="tab" data-tab="themes">Themes</button>
     <button class="tab" data-tab="objects">Objects</button>
+    <button class="tab" data-tab="habit">Habit</button>
   </nav>
   <div class="topbar-right">
     <span id="saveState" class="save-state"></span>
@@ -124,6 +125,64 @@
       </div>
     </section>
 
+    <!-- ======= Habit menu ======= -->
+    <section id="pane-habit" class="pane">
+      <div class="pane-head">
+        <h1>Habit Menu</h1>
+        <div class="pane-tools">
+          <span class="hint">Tracks time and words while this window is open and focused</span>
+        </div>
+      </div>
+
+      <div class="habit-cards">
+        <div class="habit-card">
+          <div class="habit-card-head">
+            <span class="habit-card-label">Yesterday</span>
+            <span id="habitYesterdayDate" class="hint"></span>
+          </div>
+          <div class="habit-stat-row">
+            <div class="habit-stat">
+              <span id="habitYesterdayTime" class="habit-big">—</span>
+              <span class="habit-stat-label">time tracked</span>
+            </div>
+            <div class="habit-stat">
+              <span id="habitYesterdayWords" class="habit-big">—</span>
+              <span class="habit-stat-label">words written</span>
+            </div>
+          </div>
+          <div id="habitYesterdaySessions" class="habit-sessions"></div>
+        </div>
+
+        <div class="habit-card habit-card-today">
+          <div class="habit-card-head">
+            <span class="habit-card-label">Today</span>
+            <span id="habitTodayDate" class="hint"></span>
+          </div>
+          <div class="habit-stat-row">
+            <div class="habit-stat">
+              <span id="habitTodayTime" class="habit-big">0:00:00</span>
+              <span class="habit-stat-label">time tracked</span>
+            </div>
+            <div class="habit-stat">
+              <span id="habitTodayWords" class="habit-big">0</span>
+              <span class="habit-stat-label">words written</span>
+            </div>
+          </div>
+          <div id="habitTodaySession" class="habit-live-session"></div>
+          <div id="habitStoryTotal" class="hint habit-story-total"></div>
+        </div>
+      </div>
+
+      <h2>Time log</h2>
+      <div id="habitLog" class="habit-log"></div>
+      <p class="hint habit-note">
+        Words are the net change in all story text in this project (chapters,
+        characters, places, themes, objects) since the day started. Time counts
+        while this window is open and focused. A day is finalized when it ends
+        or when the app is reopened.
+      </p>
+    </section>
+
   </main>
 </div>
 
@@ -214,6 +273,8 @@
               existing text, using the provider configured in Settings.</li>
             <li><strong>Story Report</strong> — a developmental-editor pass over
               the whole story bible.</li>
+            <li><strong>Habit menu</strong> — a daily log of writing time and
+              words, tracked while the app window is open and focused.</li>
             <li><strong>Multi-project</strong> — each story has its own database;
               switch projects from the top bar.</li>
           </ul>
@@ -224,7 +285,7 @@
           <p>Use the buttons in the top bar:</p>
           <ul>
             <li><strong>Save database</strong> downloads one JSON file containing
-              <em>every</em> project, all six collections, per-project settings
+              <em>every</em> project, every collection, per-project settings,
               and the global theme. The file is timestamped, e.g.
               <code>fiction-studio-database-2026-12-26_1920.json</code>.</li>
             <li>Put that file in cloud storage (Google Drive, Dropbox, OneDrive…)

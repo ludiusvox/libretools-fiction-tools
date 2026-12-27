@@ -105,6 +105,31 @@ Fiction Studio can now hold several independent story projects and load/unload t
 - **Save-race guard**: `scheduleSave` captures the current project when the edit is made, so a pending debounced save always lands in the project it was typed into, even if the user switches projects before the debounce fires.
 - **Verified 2026-12-25**: 37-check server test (migration, isolation, CRUD, backward compat, theme globality) + browser UI test (create/switch/reload/delete, per-project IDB stores).
 
+## Habit menu / daily writing log (2026-12-27)
+
+- **Habit** tab: a two-card summary (Yesterday and Today) plus a 14-day time
+  log. A day row expands to show its sessions (start–end and duration).
+- **Time** is counted only while the app window is visible and focused, in
+  5-second ticks, and is flushed on hide/blur/pagehide. Sessions are closed
+  when the window loses focus or the day rolls over.
+- **Words** are the net change in story content fields across chapters,
+  characters, places, themes and objects since the day started. The baseline
+  is captured when the day is created, so text written before the app opened
+  is not charged to that day.
+- **Day rollover/finalization**: when the date changes while the app is open,
+  the old day is marked `closed` and a new entry starts at the current total.
+  If the app was closed across midnight, the next launch closes the last open
+  day from its stored snapshot (never borrowing the new day's totals) and
+  starts today fresh.
+- Entries live in the new server-side `habits` collection, so they are project
+  scoped and included in **Save database**/**Restore**. Backups made before
+  this feature restore with an empty habit log; old flat data is untouched.
+- Verifiable by: server API tests for habits CRUD/backup/restore, plus the UI
+  showing yesterday's totals and live today totals.
+- **Verified 2026-12-27**: server API tests (habits CRUD, backup inclusion,
+  pre-habit backup restore) and jsdom UI tests (yesterday totals, live net
+  words, midnight finalization/rollover).
+
 ## Help, README, and GitHub Pages (2026-12-26)
 
 - **Help button**: the top bar has a **Help** button opening a wide modal with
@@ -131,7 +156,7 @@ Fiction Studio can now hold several independent story projects and load/unload t
 
 ## Database backup / restore (2026-12-26)
 
-- **Top bar**: a `💾 Save database` button downloads the full database immediately (every project — all six collections + per-project settings — plus the global theme, in one timestamped JSON file for cloud storage or a folder). A separate **Restore** button restores from a backup file.
+- **Top bar**: a `💾 Save database` button downloads the full database immediately (every project — every collection + per-project settings — plus the global theme, in one timestamped JSON file for cloud storage or a folder). A separate **Restore** button restores from a backup file.
 - **Privacy**: the export strips `api_key` from every project's settings — backups are meant to be copied off-machine, so credentials stay out of the file. Restore also never writes `api_key`, so an existing key is left intact.
 - **Restore**: the **Restore** top-bar button opens a file picker. It validates the whole backup first (app marker, version, valid/duplicate project ids, collection shapes) and only then replaces the database: project index, every project directory, all collection JSONs and global settings. Projects absent from the backup are deleted; a malformed file can't half-restore. The client confirms with the project list and warns that the replace is destructive, then reloads the current project (or the first one in the backup if it no longer exists).
 - **Not included**: browser IndexedDB attachments (images/audio/video) live outside the server database and are untouched by restore — noted in the button tooltips. A media-inclusive backup would need a client-side Dexie export.

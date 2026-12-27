@@ -37,7 +37,10 @@ PORT_RANGE = 20
 DATA_DIR = Path(os.path.expanduser("~")) / "Documents" / "FictionTools" / "data"
 WEB_DIR = Path(__file__).resolve().parent / "web"
 OUTPUT_TXT = Path(os.path.expanduser("~")) / "Documents" / "lmstudio_output.txt"
-COLLECTIONS = ("characters", "places", "themes", "chapters", "objects", "reports")
+COLLECTIONS = ("characters", "places", "themes", "chapters", "objects", "reports", "habits")
+# The pre-projects flat layout predates the habit log; keep it separate so a
+# stray habits.json can never abort the one-time migration.
+LEGACY_COLLECTIONS = ("characters", "places", "themes", "chapters", "objects", "reports")
 
 # Multi-project storage: every project is a directory of collection JSON files
 # under data/projects/<pid>/, listed in data/projects.json. The pre-projects
@@ -206,7 +209,7 @@ def _migrate_legacy():
     """
     if PROJECTS_INDEX.exists():
         return
-    legacy = [DATA_DIR / (c + ".json") for c in COLLECTIONS]
+    legacy = [DATA_DIR / (c + ".json") for c in LEGACY_COLLECTIONS]
     legacy_settings = DATA_DIR / "settings.json"
     if not any(p.exists() for p in legacy) and not legacy_settings.exists():
         return
