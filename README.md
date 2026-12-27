@@ -25,6 +25,15 @@ community.
 
 ## Windows
 
+### One-click installer
+
+Download and run [`windows_install.bat`](https://ludiusvox.github.io/libretools-fiction-tools/windows_install.bat).
+It installs the latest `main` to `%LOCALAPPDATA%\FictionTools`, creates a
+Desktop shortcut, and launches the app. Requires Python 3.10+ on PATH; close
+any running Fiction Studio before updating. To inspect the script first, it is
+also in the repo root:
+[`windows_install.bat`](https://github.com/ludiusvox/libretools-fiction-tools/blob/main/windows_install.bat).
+
 ### Quick install (curl.exe, Windows 10/11)
 
 Open Command Prompt or PowerShell and run (requires Python 3.10+ on PATH —

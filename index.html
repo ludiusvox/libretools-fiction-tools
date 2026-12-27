@@ -33,6 +33,9 @@
   button{background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;
         padding:10px 16px;font-size:.95rem;cursor:pointer}
   button:hover{filter:brightness(1.08)}
+  .btn{display:inline-block;background:var(--accent);color:var(--accent-ink);border-radius:8px;
+        padding:10px 16px;text-decoration:none;font-size:.95rem}
+  .btn:hover{filter:brightness(1.08)}
   ul,ol{margin:8px 0;padding-left:22px}
   li{margin:4px 0}
   a{color:var(--accent)}
@@ -62,6 +65,12 @@
   <h2 style="margin-top:0">Install</h2>
 
   <h3>Windows</h3>
+  <p style="margin:0 0 12px"><strong>One-click installer:</strong>
+    <a class="btn" href="https://ludiusvox.github.io/libretools-fiction-tools/windows_install.bat" download="windows_install.bat">Download windows_install.bat</a>
+    <span class="muted"> — installs the latest version to
+      <code>%LOCALAPPDATA%\FictionTools</code> and adds a Desktop shortcut.
+      Requires Python 3.10+ on PATH.</span>
+  </p>
   <p><strong>Quick install (curl.exe, built into Windows 10/11):</strong> open
     Command Prompt or PowerShell and run (requires Python 3.10+ on PATH — see
     the manual steps below if it isn't installed):</p>
