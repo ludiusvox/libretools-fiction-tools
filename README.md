@@ -27,7 +27,8 @@ community.
 
 ### Quick install (curl.exe, Windows 10/11)
 
-Open Command Prompt or PowerShell and run:
+Open Command Prompt or PowerShell and run (requires Python 3.10+ on PATH —
+install it first if needed):
 
 ```bat
 curl.exe -L -o "%TEMP%\FictionStudio.zip" https://github.com/ludiusvox/libretools-fiction-tools/archive/refs/heads/main.zip
