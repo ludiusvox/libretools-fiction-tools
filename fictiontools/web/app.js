@@ -365,13 +365,13 @@ function updateAttachmentBadges() {
 
 // ------------------------------------------------------------------- API ----
 
-async function api(path, body) {
+async function api(path, body, method) {
   if (body && typeof body === "object" && body.project === undefined &&
       PROJECT_SCOPED_ROUTES.has(path.split("?")[0])) {
     body.project = currentProject;
   }
   const res = await fetch("/api/" + path, {
-    method: body ? "POST" : "GET",
+    method: method || (body ? "POST" : "GET"),
     headers: { "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -1747,6 +1747,74 @@ function downloadStoryBible() {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 
+// ---------------------------------------------------------- database backup --
+// One-click full-database download (every project + settings, API key
+// excluded) and restore from that file. Restore replaces the whole database
+// after a confirmation.
+
+function backupFilename() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return "fiction-studio-database-" +
+    d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
+    "_" + p(d.getHours()) + p(d.getMinutes()) + ".json";
+}
+
+function downloadJson(data, filename) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+async function downloadDatabaseBackup() {
+  try {
+    const data = await api("backup/export", null, "GET");
+    downloadJson(data, backupFilename());
+    const n = (data.projects || []).length;
+    toast("Database backup downloaded (" + n + " project" + (n === 1 ? "" : "s") + "). AI API key not included.");
+  } catch (e) {
+    toast("Backup failed: " + e.message, true);
+  }
+}
+
+async function restoreDatabaseBackup(file) {
+  let backup;
+  try {
+    backup = JSON.parse(await file.text());
+  } catch (e) {
+    toast("That file isn't valid JSON", true);
+    return;
+  }
+  const projects = backup && backup.projects;
+  if (!backup || backup.app !== "fiction-tools" || !Array.isArray(projects) || !projects.length) {
+    toast("That doesn't look like a Fiction Studio database backup", true);
+    return;
+  }
+  const names = projects.map((p) => (p && p.name) || (p && p.id) || "?").join(", ");
+  const ok = confirm(
+    "Restore this backup?\n\n" +
+    projects.length + " project(s): " + names + "\n\n" +
+    "This REPLACES the current database. Any unsaved changes in this window will be lost."
+  );
+  if (!ok) return;
+  try {
+    await api("backup/restore", { backup });
+  } catch (e) {
+    toast("Restore failed: " + e.message, true);
+    return;
+  }
+  // Load the project that was current, or the first one in the backup.
+  const target = projects.some((p) => p && p.id === currentProject)
+    ? currentProject : projects[0].id;
+  try { localStorage.setItem("fictiontools.project", target); } catch (e) {}
+  await loadProject(target);
+  toast("Database restored (" + projects.length + " project" + (projects.length === 1 ? "" : "s") + ")");
+}
+
 // ---------------------------------------------------------- story report ----
 
 // Reasoning models need headroom: budget must cover internal reasoning + answer.
@@ -1967,6 +2035,15 @@ async function boot() {
   });
   $("#btnCloseSettings").addEventListener("click", () => $("#settingsModal").classList.add("hidden"));
   $(".modal-backdrop", $("#settingsModal")).addEventListener("click", () => $("#settingsModal").classList.add("hidden"));
+
+  // wire database backup / restore
+  $("#btnBackup").addEventListener("click", downloadDatabaseBackup);
+  $("#btnRestore").addEventListener("click", () => $("#backupFile").click());
+  $("#backupFile").addEventListener("change", (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (f) restoreDatabaseBackup(f);
+  });
 
   // wire story report
   $("#btnReport").addEventListener("click", openReportModal);

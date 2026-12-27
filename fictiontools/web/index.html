@@ -27,6 +27,8 @@
   </nav>
   <div class="topbar-right">
     <span id="saveState" class="save-state"></span>
+    <button id="btnBackup" class="ghost-btn" title="Download the full database backup (all projects; AI API key and browser attachments excluded)">Save database</button>
+    <button id="btnRestore" class="ghost-btn" title="Restore the database from a backup file (replaces everything; browser attachments stay)">Restore</button>
     <button id="btnReport" class="ghost-btn" title="Generate a story report from all components">📊 Report</button>
     <button id="btnSettings" class="icon-btn" title="Settings">⚙</button>
   </div>
@@ -181,6 +183,11 @@
     <form id="settingsForm" class="sketch"></form>
   </div>
 </div>
+
+<!-- ======= Database backup ======= -->
+<!-- The top-bar button downloads the full database directly; the hidden file
+     input is used by the restore button. -->
+<input id="backupFile" type="file" accept=".json,application/json" class="hidden">
 
 <div id="toast" class="toast hidden"></div>
 

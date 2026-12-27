@@ -288,6 +288,128 @@ def append_to_output_file(text, label=""):
     return str(OUTPUT_TXT)
 
 
+# ------------------------------------------------------------ database backup --
+#
+# A full export of every project (all collections + settings) and the global
+# settings, as one JSON file. The API key is deliberately excluded: backups
+# are meant to be copied to cloud storage, and a key there would leak.
+
+BACKUP_VERSION = 1
+
+
+def build_backup():
+    """Snapshot the entire database (all projects) for download."""
+    index = load_index()
+    projects = []
+    for pid, meta in index.items():
+        meta = meta if isinstance(meta, dict) else {}
+        settings = load_project_settings(pid)
+        settings.pop("api_key", None)
+        projects.append({
+            "id": pid,
+            "name": meta.get("name") or pid,
+            "createdAt": meta.get("createdAt", ""),
+            "lastOpened": meta.get("lastOpened", ""),
+            "settings": settings,
+            "collections": {c: load_collection(pid, c) for c in COLLECTIONS},
+        })
+    projects.sort(key=lambda p: p["id"])
+    return {
+        "app": "fiction-tools",
+        "backupVersion": BACKUP_VERSION,
+        "exportedAt": datetime.now().isoformat(timespec="seconds"),
+        "globalSettings": load_global_settings(),
+        "projects": projects,
+    }
+
+
+def restore_backup(backup):
+    """Replace the whole database with `backup`. Returns a summary.
+
+    Every project directory, the project index and the global settings are
+    rebuilt from the backup. Anything not in the backup is removed. The AI
+    API key is never written (it stays in the existing settings file), so a
+    backup copied to cloud storage cannot leak a credential into the app.
+    """
+    if not isinstance(backup, dict):
+        raise ValueError("that file is not a database backup")
+    if backup.get("app") != "fiction-tools":
+        raise ValueError("that file is not a Fiction Studio database backup")
+    if backup.get("backupVersion") != BACKUP_VERSION:
+        raise ValueError("unsupported backup version: %r" % (backup.get("backupVersion"),))
+    projects = backup.get("projects")
+    if not isinstance(projects, list) or not projects:
+        raise ValueError("the backup contains no projects")
+
+    # Validate the entire backup before writing anything, so a malformed file
+    # can't leave the database half-restored.
+    cleaned = []
+    seen = set()
+    for p in projects:
+        if not isinstance(p, dict):
+            raise ValueError("the backup contains a malformed project")
+        pid = p.get("id")
+        if not _valid_pid(pid) or pid in seen:
+            raise ValueError("the backup has an invalid or duplicate project id: %r" % (pid,))
+        seen.add(pid)
+        colls = p.get("collections")
+        if not isinstance(colls, dict):
+            raise ValueError("project %r has no collections" % pid)
+        clean_colls = {}
+        for c in COLLECTIONS:
+            items = colls.get(c, [])
+            if not isinstance(items, list):
+                raise ValueError("project %r has a bad '%s' collection" % (pid, c))
+            clean_colls[c] = [it for it in items if isinstance(it, dict)]
+        settings = p.get("settings")
+        if settings is None:
+            settings = {}
+        if not isinstance(settings, dict):
+            raise ValueError("project %r has bad settings" % pid)
+        # api_key is never restored: it stays in the existing settings file.
+        clean_settings = {k: settings[k] for k in PROJECT_SETTINGS_KEYS
+                          if k in settings and k != "api_key"}
+        cleaned.append({
+            "id": pid,
+            "name": str(p.get("name") or pid)[:80],
+            "createdAt": p.get("createdAt") or "",
+            "lastOpened": p.get("lastOpened") or "",
+            "settings": clean_settings,
+            "collections": clean_colls,
+        })
+
+    global_settings = backup.get("globalSettings")
+    if global_settings is None:
+        global_settings = {}
+    if not isinstance(global_settings, dict):
+        raise ValueError("the backup has invalid global settings")
+
+    # All validation passed: replace the database.
+    index = {}
+    for p in cleaned:
+        pdir = _project_dir(p["id"])
+        pdir.mkdir(parents=True, exist_ok=True)
+        for c in COLLECTIONS:
+            save_collection(p["id"], c, p["collections"][c])
+        save_project_settings(p["id"], p["settings"])
+        index[p["id"]] = {
+            "name": p["name"],
+            "createdAt": p["createdAt"] or datetime.now().isoformat(timespec="seconds"),
+            "lastOpened": p["lastOpened"] or "",
+        }
+    save_index(index)
+    save_global_settings({"theme": global_settings.get("theme") or "parchment"})
+    # Drop project dirs that weren't in the backup.
+    if PROJECTS_DIR.exists():
+        for child in PROJECTS_DIR.iterdir():
+            if child.is_dir() and child.name not in seen:
+                shutil.rmtree(child, ignore_errors=True)
+    return {
+        "projects": len(cleaned),
+        "items": sum(len(p["collections"][c]) for p in cleaned for c in COLLECTIONS),
+    }
+
+
 # ------------------------------------------- AI endpoint (LM Studio or any
 # OpenAI-compatible API, e.g. the Nous/Hermes inference API) -----------------
 
@@ -431,6 +553,9 @@ class Handler(BaseHTTPRequestHandler):
                     "project": pid,
                     "port": _bound_port,
                 })
+        elif route == "/api/backup/export":
+            with _lock:
+                self._json(build_backup())
         elif route == "/api/projects":
             self._json({"projects": projects_list()})
         elif route == "/api/models":
@@ -585,6 +710,14 @@ class Handler(BaseHTTPRequestHandler):
                     self._json({"ok": True})
                 else:
                     self._json({"error": "bad request"}, 400)
+
+        elif route == "/api/backup/restore":
+            backup = body.get("backup") if isinstance(body, dict) else None
+            try:
+                summary = restore_backup(backup)
+                self._json({"ok": True, **summary})
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 400)
 
         elif route == "/api/appendtextfile":
             text = body.get("text") or ""
