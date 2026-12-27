@@ -1772,6 +1772,85 @@ function downloadStoryBible() {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 
+// ---------------------------------------------------------- compiled chapter bodies
+// Bundle each chapter's Body field (the unprocessed prose) into one plain-text
+// document, in story-board order. Only body text is included: ABDCE beats,
+// notes, and chapter metadata are deliberately excluded.
+
+function buildCompiledBodies() {
+  const chapters = state.chapters || [];
+  const blocks = [];
+  let withBody = 0;
+  chapters.forEach((ch, i) => {
+    const body = (ch.body || "").trim();
+    if (!body) return;
+    withBody++;
+    const num = ch.number != null && ch.number !== "" ? ch.number : i + 1;
+    const title = (ch.title || "").trim();
+    blocks.push("Chapter " + num + (title ? ": " + title : ""));
+    blocks.push("=".repeat(56));
+    blocks.push("");
+    blocks.push(body);
+    blocks.push("");
+  });
+  const header = [
+    "FICTION STUDIO — COMPILED CHAPTER BODIES",
+    "Story: " + (state.settings.story_title || "Untitled story"),
+    "Compiled: " + new Date().toLocaleString(),
+    "Chapters: " + chapters.length + " total · " + withBody + " with body text",
+    "",
+    "=".repeat(56),
+    "",
+  ];
+  return { text: header.concat(blocks).join("\n"), total: chapters.length, withBody };
+}
+
+function openCompileModal() {
+  const { text, total, withBody } = buildCompiledBodies();
+  $("#compileSummary").textContent =
+    total + " chapter" + (total === 1 ? "" : "s") +
+    " · " + withBody + " with body text";
+  if (withBody === 0) {
+    $("#compileView").textContent =
+      "No chapter body text yet. Open a chapter, add text under “Body — unprocessed writing”, then reopen this document.";
+    $("#btnDownloadCompile").disabled = true;
+    $("#btnCopyCompile").disabled = true;
+  } else {
+    $("#compileView").textContent = text;
+    $("#btnDownloadCompile").disabled = false;
+    $("#btnCopyCompile").disabled = false;
+  }
+  $("#compileModal").classList.remove("hidden");
+}
+
+function closeCompileModal() {
+  $("#compileModal").classList.add("hidden");
+}
+
+function downloadCompiledText() {
+  const { text, withBody } = buildCompiledBodies();
+  if (!withBody) { toast("Nothing to compile yet"); return; }
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "chapter_bodies_" + new Date().toISOString().slice(0, 10) + ".txt";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  toast("Compiled chapter bodies downloaded as .txt");
+}
+
+async function copyCompiledText() {
+  const { text, withBody } = buildCompiledBodies();
+  if (!withBody) { toast("Nothing to copy"); return; }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Compiled chapter bodies copied");
+  } catch (e) {
+    toast("Clipboard unavailable: " + e.message, true);
+  }
+}
+
 function openHelpModal() {
   $("#helpModal").classList.remove("hidden");
 }
@@ -2483,6 +2562,13 @@ async function boot() {
   $("#btnAppendReport").addEventListener("click", appendCurrentReport);
   $("#btnDeleteReport").addEventListener("click", deleteSelectedReport);
   $("#reportSelect").addEventListener("change", loadSelectedReport);
+
+  // wire compiled chapter bodies
+  $("#btnCompileText").addEventListener("click", openCompileModal);
+  $("#btnCloseCompile").addEventListener("click", closeCompileModal);
+  $(".modal-backdrop", $("#compileModal")).addEventListener("click", closeCompileModal);
+  $("#btnDownloadCompile").addEventListener("click", downloadCompiledText);
+  $("#btnCopyCompile").addEventListener("click", copyCompiledText);
 
   // wire habit log: click a day to expand its session detail
   $("#habitLog").addEventListener("click", (e) => {

@@ -142,6 +142,19 @@ Fiction Studio can now hold several independent story projects and load/unload t
 - Verified by a jsdom UI test covering field placement, autosave, story-bible
   export, and inclusion in the habit word count.
 
+## Compiled chapter bodies (2026-12-27)
+
+- Top-bar **📄 Compile bodies** opens a modal with every chapter's Body field
+  in story-board order. Empty bodies are skipped; the header and modal summary
+  report total chapters vs. chapters with body text.
+- Only `ch.body` is included — ABDCE beats, notes, and metadata are excluded.
+  The preview is plain text, with **Copy** and **Download .txt**
+  (`chapter_bodies_YYYY-MM-DD.txt`) actions.
+- Client-side only: it reads the already-loaded `state.chapters`, so there is
+  no server/API change and no new collection.
+- Verified by a jsdom test covering ordering, inclusion/exclusion, the empty
+  state, and the downloaded .txt filename/content.
+
 ## LibreOffice dialog installer (2026-12-27)
 
 - New `install_libreoffice_dialog.py` copies `MyDialog.xdl` and

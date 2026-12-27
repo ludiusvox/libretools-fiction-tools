@@ -16,6 +16,9 @@ community.
 - **Characters, places, themes, objects** — searchable cards with
   image/audio/video attachments.
 - **Story Report** — a developmental-editor pass over your whole story bible.
+- **Compile chapter bodies** — top-bar button bundles every chapter's Body
+  field into one plain-text document in story-board order; preview, copy, or
+  download as `chapter_bodies_YYYY-MM-DD.txt`.
 - **Habit menu** — a daily log of writing time and words, tracked while the
   app window is open and focused; each day is finalized when it ends or when
   the app is reopened.
@@ -26,6 +29,13 @@ community.
   **Restore** replaces the whole database from that file after a confirmation.
 - **LibreOffice Writer plugin** (optional) — the original LibreTools dialog
   pipeline, wired to the same AI provider.
+
+**Compiling chapter bodies:** the top-bar **📄 Compile bodies** button pulls
+only the Body — unprocessed writing text from every chapter, in story-board
+order, and skips chapters with empty bodies. The modal shows the chapter/body
+counts; **Copy** puts the text on the clipboard, and **Download .txt** saves a
+timestamped plain-text file. ABDCE beats, notes, and chapter metadata are not
+included.
 
 ## Windows
 

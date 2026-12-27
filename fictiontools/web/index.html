@@ -31,6 +31,7 @@
     <button id="btnBackup" class="ghost-btn" title="Download the full database backup (all projects; AI API key and browser attachments excluded)">Save database</button>
     <button id="btnRestore" class="ghost-btn" title="Restore the database from a backup file (replaces everything; browser attachments stay)">Restore</button>
     <button id="btnReport" class="ghost-btn" title="Generate a story report from all components">📊 Report</button>
+    <button id="btnCompileText" class="ghost-btn" title="Compile every chapter's body text into one .txt document">📄 Compile bodies</button>
     <button id="btnHelp" class="ghost-btn" title="Help and instructions">Help</button>
     <button id="btnSettings" class="icon-btn" title="Settings">⚙</button>
   </div>
@@ -232,6 +233,27 @@
   </div>
 </div>
 
+<!-- ======= Compiled chapter bodies ======= -->
+<div id="compileModal" class="modal hidden">
+  <div class="modal-backdrop"></div>
+  <div class="modal-panel wide">
+    <div class="modal-head">
+      <h2>Compiled Chapter Bodies</h2>
+      <div class="modal-tools">
+        <span id="compileSummary" class="hint"></span>
+        <button id="btnCloseCompile" class="icon-btn" title="Close">✕</button>
+      </div>
+    </div>
+    <div class="report-toolbar">
+      <span class="hint">Body text from every chapter, in story-board order. Empty bodies are skipped.</span>
+      <span class="spacer"></span>
+      <button id="btnCopyCompile" class="ghost-btn">Copy</button>
+      <button id="btnDownloadCompile" class="primary-btn">Download .txt</button>
+    </div>
+    <pre id="compileView" class="report-view">No chapter body text yet.</pre>
+  </div>
+</div>
+
 <!-- ======= Settings ======= -->
 <div id="settingsModal" class="modal hidden">
   <div class="modal-backdrop"></div>
@@ -275,6 +297,9 @@
               existing text, using the provider configured in Settings.</li>
             <li><strong>Story Report</strong> — a developmental-editor pass over
               the whole story bible.</li>
+            <li><strong>Compile text</strong> — one button bundles every
+              chapter's Body field into a single plain-text document in
+              story-board order; preview it, copy it, or download it as .txt.</li>
             <li><strong>Habit menu</strong> — a daily log of writing time and
               words, tracked while the app window is open and focused.</li>
             <li><strong>Multi-project</strong> — each story has its own database;
