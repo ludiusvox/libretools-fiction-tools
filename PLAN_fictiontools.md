@@ -142,6 +142,22 @@ Fiction Studio can now hold several independent story projects and load/unload t
 - Verified by a jsdom UI test covering field placement, autosave, story-bible
   export, and inclusion in the habit word count.
 
+## LibreOffice dialog installer (2026-12-27)
+
+- New `install_libreoffice_dialog.py` copies `MyDialog.xdl` and
+  `scriptlocatepython.py` into the LibreOffice user profile, registers
+  `MyDialog` in the Standard library (`dialog.xlb`), and removes the stale
+  `MyDialog.pack`/`dialog.pack` caches so LibreOffice loads the loose `.xdl`.
+- It handles a self-closing `dialog.xlb` library tag (which can otherwise make
+  the library vanish), backs up changed files with timestamps, and restores
+  `dialog.xlb` if a parse/write fails.
+- `chromebook/install.sh` calls it in the full (non `--web-only`) path and prints
+  a manual-import fallback if it cannot run. If LibreOffice is running, it tells
+  the user to close/reopen LO; the dialog is loaded at startup.
+- Verified with temp profiles and UNO checks: the dialog loads from the loose
+  `.xdl` with packs removed, a self-closing `dialog.xlb` is expanded and
+  registered, and re-runs are idempotent (one MyDialog element).
+
 ## Help, README, and GitHub Pages (2026-12-26)
 
 - **Help button**: the top bar has a **Help** button opening a wide modal with

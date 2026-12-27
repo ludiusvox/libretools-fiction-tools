@@ -100,10 +100,11 @@ cmd /c start "" "%TEMP%\FictionStudio\libretools-fiction-tools-main\fictiontools
   </ol>
   <p class="muted">Data: <code>%USERPROFILE%\Documents\FictionTools</code>.
     Optional Writer plugin: install LibreOffice Writer, run
-    <code>windows_setup.bat</code>, import <code>MyDialog.xdl</code> via
-    Tools → Macros → Organize Dialogs, and run the
-    <code>scriptlocatepython</code> macro (set its Port to the server port in
-    <code>server_port.txt</code>, usually 8765). See the README for details.</p>
+    <code>windows_setup.bat</code> (it copies the macro and dialog into your
+    profile), and run the <code>scriptlocatepython</code> macro (set its Port to
+    the server port in <code>server_port.txt</code>, usually 8765). If the dialog
+    doesn't appear, import <code>MyDialog.xdl</code> manually via Tools → Macros →
+    Organize Dialogs. See the README for details.</p>
 
   <h3>Linux / Chromebook (Crostini)</h3>
   <p>Open the Linux terminal (<code>Ctrl+Alt+T</code>, type <code>shell</code>,
@@ -115,10 +116,13 @@ cmd /c start "" "%TEMP%\FictionStudio\libretools-fiction-tools-main\fictiontools
   <p class="muted" style="margin-bottom:0">That downloads the repo from GitHub,
     installs LibreOffice Writer + the Python UNO bridge, and sets up a
     <code>fictiontools</code> command and app-launcher shortcut. Add
-    <code>--web-only</code> to skip LibreOffice. Re-run the same command to
+    <code>--web-only</code> to skip LibreOffice. The full install also updates
+    the optional LibreOffice Writer plugin (script + dialog) in your LibreOffice
+    profile; close/reopen LibreOffice if it was open. Re-run the same command to
     update — it refreshes app files and never touches your story data. Run
     <code>fictiontools</code> or open the app-launcher shortcut. Data:
-    <code>~/Documents/FictionTools</code>.</p>
+    <code>~/Documents/FictionTools</code>. If the dialog doesn't appear, import
+    <code>MyDialog.xdl</code> manually via Tools → Macros → Organize Dialogs.</p>
 </div>
 
 <div class="card">

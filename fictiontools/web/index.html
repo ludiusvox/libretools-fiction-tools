@@ -334,15 +334,22 @@
             extract it, and run <code>fictiontools\launch_fictiontools.bat</code>.
             It starts the local server and opens the app. Allow the firewall
             prompt if one appears. For the optional Writer plugin, install
-            LibreOffice Writer, run <code>windows_setup.bat</code>, then import
-            <code>MyDialog.xdl</code> in LibreOffice (Tools &gt; Macros &gt;
-            Organize Dialogs) and run the <code>scriptlocatepython</code> macro.</p>
+            LibreOffice Writer, run <code>windows_setup.bat</code> (it copies the
+            macro and dialog into your profile), then run the
+            <code>scriptlocatepython</code> macro. If the dialog still doesn't
+            appear, import <code>MyDialog.xdl</code> manually via Tools &gt;
+            Macros &gt; Organize Dialogs.</p>
           <p><strong>Linux / Chromebook (Crostini):</strong> open the Linux
             terminal and run:</p>
           <pre><code>curl -fsSL https://ludiusvox.github.io/libretools-fiction-tools/install.sh | bash</code></pre>
-          <p>Add <code>--web-only</code> to skip LibreOffice. Re-running the
-            installer updates the app files and never touches your story data.
-            Run <code>fictiontools</code> or open the app-launcher shortcut.</p>
+          <p>Add <code>--web-only</code> to skip LibreOffice. The full install also
+            updates the optional LibreOffice Writer plugin (script + dialog) in
+            your profile; close/reopen LibreOffice if it was open. If the dialog
+            doesn't appear, import <code>MyDialog.xdl</code> manually via
+            Tools &gt; Macros &gt; Organize Dialogs &gt; Libraries &gt; Edit &gt;
+            File &gt; Import Dialog. Re-running the installer updates the app
+            files and never touches your story data. Run
+            <code>fictiontools</code> or open the app-launcher shortcut.</p>
           <p>Full details, including manual installs and troubleshooting:
             <a href="https://github.com/ludiusvox/libretools-fiction-tools/blob/main/README.md" target="_blank" rel="noopener">README.md</a>
             · <a href="https://ludiusvox.github.io/libretools-fiction-tools/" target="_blank" rel="noopener">GitHub Pages</a>.</p>

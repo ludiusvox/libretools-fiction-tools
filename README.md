@@ -109,7 +109,13 @@ UNO bridge, and sets up a `fictiontools` command plus an app-launcher shortcut.
 Add `--web-only` to skip the LibreOffice step and install only the web app.
 
 - **Updating:** re-run the same command. The installer is idempotent — it
-  refreshes the app files and never touches your story data.
+  refreshes the app files and never touches your story data. The full install
+  also updates the optional LibreOffice Writer plugin: it copies
+  `scriptlocatepython.py` and `MyDialog.xdl` into your LibreOffice user profile
+  and registers `MyDialog` in the Standard library. If LibreOffice was open,
+  close and reopen it (or restart LO). If the dialog still doesn't appear,
+  import `MyDialog.xdl` manually via
+  Tools → Macros → Organize Dialogs → Libraries → Edit → File → Import Dialog.
 - **Running:** `fictiontools`, or open the app-launcher shortcut.
 - **Data:** `~/Documents/FictionTools`.
 

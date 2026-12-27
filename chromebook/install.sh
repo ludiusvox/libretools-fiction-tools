@@ -6,7 +6,9 @@
 #   bash chromebook/install.sh --web-only   web app only, no apt packages
 #
 # Idempotent: safe to re-run after updates. It only refreshes the installed
-# files — your story data in ~/Documents/FictionTools is never touched.
+# files — your story data in ~/Documents/FictionTools is never touched. The
+# full install also updates the optional LibreOffice dialog/script in the
+# LibreOffice user profile.
 # =============================================================================
 set -euo pipefail
 
@@ -83,11 +85,28 @@ EOF
 # --------------------------------------------- 5. LibreOffice Writer plugin (opt)
 if [ "$WEB_ONLY" -eq 0 ]; then
   LO_PROFILE="$HOME/.config/libreoffice/4/user"
+  if [ ! -d "$LO_PROFILE" ] && [ -d "$HOME/.libreoffice/4/user" ]; then
+    LO_PROFILE="$HOME/.libreoffice/4/user"
+  fi
   if [ -d "$LO_PROFILE" ] || command -v soffice >/dev/null 2>&1; then
-    mkdir -p "$LO_PROFILE/Scripts/python"
-    [ -f "$APPDIR/scriptlocatepython.py" ] && \
-      cp "$APPDIR/scriptlocatepython.py" "$LO_PROFILE/Scripts/python/"
-    say "Copied scriptlocatepython.py into the LibreOffice user profile."
+    DIALOG_SRC="$ROOT/MyDialog.xdl"
+    [ -f "$DIALOG_SRC" ] || DIALOG_SRC="$APPDIR/MyDialog.xdl"
+    SCRIPT_SRC="$ROOT/scriptlocatepython.py"
+    [ -f "$SCRIPT_SRC" ] || SCRIPT_SRC="$APPDIR/scriptlocatepython.py"
+
+    if [ -f "$ROOT/install_libreoffice_dialog.py" ] && [ -f "$DIALOG_SRC" ] && [ -f "$SCRIPT_SRC" ]; then
+      if python3 "$ROOT/install_libreoffice_dialog.py" \
+           --profile "$LO_PROFILE" \
+           --dialog "$DIALOG_SRC" \
+           --script "$SCRIPT_SRC"; then
+        say "LibreOffice Writer plugin (script + dialog) installed/registered."
+      else
+        warn "Could not update the LibreOffice dialog automatically."
+      fi
+    else
+      warn "Could not find the dialog/script sources; skipping the Writer plugin."
+      warn "Install it later and re-run this script."
+    fi
   else
     warn "LibreOffice not detected — skipping the Writer plugin."
     warn "Install it later (sudo apt install libreoffice-writer) and re-run this script."
@@ -114,16 +133,20 @@ STEPS
 
 if [ "$WEB_ONLY" -eq 0 ]; then
 cat <<STEPS2
- 3. Writer plugin (optional, same flow as Windows):
-      a. In LibreOffice Writer: Tools > Macros > Organize
-         Dialogs > Libraries > Edit > File > Import Dialog,
-         then import  $APPDIR/MyDialog.xdl
+ 3. Writer plugin (optional):
+      a. The installer has copied scriptlocatepython.py and MyDialog.xdl into
+         your LibreOffice user profile and registered MyDialog in Standard.
+         If LibreOffice was running, close and reopen it (or restart LO).
       b. Run the scriptlocatepython macro. In its Port field
          enter the Fiction Studio port (see
          ~/Documents/FictionTools/data/server_port.txt,
          usually 8765) to route Writer generations through
          the AI provider configured in step 2 — including
          the remote Hermes API.
+      c. If the dialog still doesn't appear, import it manually:
+         Tools > Macros > Organize Dialogs > Libraries > Edit > File >
+         Import Dialog, choose  $APPDIR/MyDialog.xdl, then run
+         scriptlocatepython.
 
 =============================================================
 STEPS2
