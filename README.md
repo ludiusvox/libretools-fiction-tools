@@ -25,6 +25,22 @@ community.
 
 ## Windows
 
+### Quick install (curl.exe, Windows 10/11)
+
+Open Command Prompt or PowerShell and run:
+
+```bat
+curl.exe -L -o "%TEMP%\FictionStudio.zip" https://github.com/ludiusvox/libretools-fiction-tools/archive/refs/heads/main.zip
+powershell -NoProfile -Command "Expand-Archive -Force '%TEMP%\FictionStudio.zip' '%TEMP%\FictionStudio'"
+start "" "%TEMP%\FictionStudio\libretools-fiction-tools-main\fictiontools\launch_fictiontools.bat"
+```
+
+This downloads the main branch to `%TEMP%` and launches it — good for a quick
+try, but `%TEMP%` can be cleaned automatically. For a permanent install, use
+the manual steps below.
+
+**Manual install:**
+
 1. Install **Python 3.10+** from <https://www.python.org/downloads/>. On the
    first installer screen, check **“Add python.exe to PATH”**. (The Microsoft
    Store build usually works too, but the python.org installer is the reliable

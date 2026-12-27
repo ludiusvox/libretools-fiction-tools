@@ -62,6 +62,18 @@
   <h2 style="margin-top:0">Install</h2>
 
   <h3>Windows</h3>
+  <p><strong>Quick install (curl.exe, built into Windows 10/11):</strong> open
+    Command Prompt or PowerShell and run:</p>
+  <div class="oneliner">
+    <code id="cmd-windows">curl.exe -L -o "%TEMP%\FictionStudio.zip" https://github.com/ludiusvox/libretools-fiction-tools/archive/refs/heads/main.zip
+powershell -NoProfile -Command "Expand-Archive -Force '%TEMP%\FictionStudio.zip' '%TEMP%\FictionStudio'"
+start "" "%TEMP%\FictionStudio\libretools-fiction-tools-main\fictiontools\launch_fictiontools.bat"</code>
+    <button onclick="copyCmd('cmd-windows', this)">Copy</button>
+  </div>
+  <p class="muted">This downloads the main branch to <code>%TEMP%</code> and launches
+    it — good for a quick try, but <code>%TEMP%</code> can be cleaned automatically.
+    For a permanent install, use the manual steps below.</p>
+  <p><strong>Manual install:</strong></p>
   <ol>
     <li>Install <a href="https://www.python.org/downloads/">Python 3.10+</a> from
       python.org and check <strong>“Add python.exe to PATH”</strong> on the first
@@ -87,8 +99,8 @@
   <p>Open the Linux terminal (<code>Ctrl+Alt+T</code>, type <code>shell</code>,
     Enter) and run:</p>
   <div class="oneliner">
-    <code id="cmd">curl -fsSL https://ludiusvox.github.io/libretools-fiction-tools/install.sh | bash</code>
-    <button onclick="copyCmd()">Copy</button>
+    <code id="cmd-linux">curl -fsSL https://ludiusvox.github.io/libretools-fiction-tools/install.sh | bash</code>
+    <button onclick="copyCmd('cmd-linux', this)">Copy</button>
   </div>
   <p class="muted" style="margin-bottom:0">That downloads the repo from GitHub,
     installs LibreOffice Writer + the Python UNO bridge, and sets up a
@@ -198,15 +210,16 @@
 
 </div>
 <script>
-function copyCmd(){
-  var t = document.getElementById("cmd").textContent;
+function copyCmd(codeId, btn){
+  var t = document.getElementById(codeId).textContent;
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(t).then(function(){ flash("Copied"); },
       function(){ flash("Select & copy"); });
   } else { flash("Select & copy"); }
   function flash(msg){
-    var b = document.querySelector("button"); var old = b.textContent;
-    b.textContent = msg; setTimeout(function(){ b.textContent = old; }, 1200);
+    var old = btn.textContent;
+    btn.textContent = msg;
+    setTimeout(function(){ btn.textContent = old; }, 1200);
   }
 }
 </script>
