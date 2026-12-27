@@ -105,6 +105,30 @@ Fiction Studio can now hold several independent story projects and load/unload t
 - **Save-race guard**: `scheduleSave` captures the current project when the edit is made, so a pending debounced save always lands in the project it was typed into, even if the user switches projects before the debounce fires.
 - **Verified 2026-12-25**: 37-check server test (migration, isolation, CRUD, backward compat, theme globality) + browser UI test (create/switch/reload/delete, per-project IDB stores).
 
+## Help, README, and GitHub Pages (2026-12-26)
+
+- **Help button**: the top bar has a **Help** button opening a wide modal with
+  six sections — what this is, saving/restoring the database, connecting the AI,
+  installing/running, where data lives, and troubleshooting. It includes the
+  backup caveats (API key excluded, browser attachments not included) and links
+  to the README and GitHub Pages. Close via the ✕, backdrop, or Escape.
+- **README.md** rewritten for the actual app with separate **Windows** and
+  **Linux / Chromebook (Crostini)** quick starts, AI setup, backup/restore,
+  data locations, troubleshooting, and uninstall notes. The Windows section
+  documents `windows_setup.bat` (no admin, user LibreOffice profile) and the
+  optional Writer plugin.
+- **windows_setup.bat fixed**: removed the stray Linux `read -p`, no longer
+  requires administrator rights, no longer writes to
+  `C:\Program Files\LibreOffice\share\Scripts\python`; it copies the macro and
+  dialog to `%APPDATA%\LibreOffice\4\user` and prints the import/run steps.
+- **scriptlocatepython.py** Windows launcher lookup: searches
+  `%USERPROFILE%\FictionTools`, `C:\FictionTools\fictiontools`, the old repos
+  path, and `$FICTIONTOOLS_DIR` for `launch_fictiontools.bat` instead of one
+  hard-coded path.
+- **GitHub Pages** (root, `main`) is now a full instructions page (install,
+  AI, backup/restore, data/troubleshooting) that links the canonical
+  `README.md`; Pages was already enabled for `main` / `/`.
+
 ## Database backup / restore (2026-12-26)
 
 - **Top bar**: a `💾 Save database` button downloads the full database immediately (every project — all six collections + per-project settings — plus the global theme, in one timestamped JSON file for cloud storage or a folder). A separate `↩` button restores from a backup file.

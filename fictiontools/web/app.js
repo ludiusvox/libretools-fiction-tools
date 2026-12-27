@@ -1747,6 +1747,14 @@ function downloadStoryBible() {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 
+function openHelpModal() {
+  $("#helpModal").classList.remove("hidden");
+}
+
+function closeHelpModal() {
+  $("#helpModal").classList.add("hidden");
+}
+
 // ---------------------------------------------------------- database backup --
 // One-click full-database download (every project + settings, API key
 // excluded) and restore from that file. Restore replaces the whole database
@@ -2011,6 +2019,7 @@ async function boot() {
       if (!$("#chapterModal").classList.contains("hidden")) closeChapterModal();
       if (!$("#settingsModal").classList.contains("hidden")) $("#settingsModal").classList.add("hidden");
       if (!$("#reportModal").classList.contains("hidden")) closeReportModal();
+      if (!$("#helpModal").classList.contains("hidden")) closeHelpModal();
     }
   });
 
@@ -2044,6 +2053,11 @@ async function boot() {
     e.target.value = "";
     if (f) restoreDatabaseBackup(f);
   });
+
+  // wire help
+  $("#btnHelp").addEventListener("click", openHelpModal);
+  $("#btnCloseHelp").addEventListener("click", closeHelpModal);
+  $(".modal-backdrop", $("#helpModal")).addEventListener("click", closeHelpModal);
 
   // wire story report
   $("#btnReport").addEventListener("click", openReportModal);

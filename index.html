@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fiction Studio — AI fiction writing for Chromebooks</title>
-<meta name="description" content="Fiction Studio: ABDCE storyboard fiction-writing app with AI drafts. Installs on a Chromebook (Crostini) or any Linux in one command. Uses the Nous/Hermes models API or local LM Studio.">
+<title>Fiction Studio — AI fiction writing for Windows, Linux, and Chromebooks</title>
+<meta name="description" content="Fiction Studio: ABDCE storyboard, characters, places, themes, objects, AI drafts, and full database backup/restore. Windows, Linux, and Chromebook (Crostini) install instructions.">
 <style>
   :root{
     --bg:#f7f1e3; --card:#fffdf6; --ink:#2b2620; --muted:#6f675c;
@@ -19,27 +19,31 @@
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);
        font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  .wrap{max-width:860px;margin:0 auto;padding:48px 20px 64px}
-  header{margin-bottom:36px}
-  h1{font-size:2.1rem;margin:0 0 6px;letter-spacing:-.01em}
-  .sub{color:var(--muted);margin:0;font-size:1.05rem}
-  h2{font-size:1.15rem;margin:36px 0 10px}
+  .wrap{max-width:900px;margin:0 auto;padding:44px 20px 64px}
+  header{margin-bottom:28px}
+  h1{font-size:2.05rem;margin:0 0 6px;letter-spacing:-.01em}
+  .sub{color:var(--muted);margin:0;font-size:1.03rem}
+  h2{font-size:1.25rem;margin:34px 0 10px}
+  h3{font-size:1.02rem;margin:18px 0 6px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:10px;
         padding:18px 20px;margin:14px 0}
-  .oneliner{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}
+  .oneliner{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap;margin:10px 0}
   .oneliner code{flex:1 1 420px;background:var(--code);color:#f3ead7;border-radius:8px;
-        padding:12px 14px;font-size:.92rem;overflow-x:auto;white-space:pre}
+        padding:12px 14px;font-size:.9rem;overflow-x:auto;white-space:pre}
   button{background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;
         padding:10px 16px;font-size:.95rem;cursor:pointer}
   button:hover{filter:brightness(1.08)}
-  ul{margin:8px 0;padding-left:22px}
+  ul,ol{margin:8px 0;padding-left:22px}
   li{margin:4px 0}
   a{color:var(--accent)}
+  code.inline{background:var(--code);color:#f3ead7;border-radius:5px;padding:1px 6px;font-size:.88em}
+  code, pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  pre{background:var(--code);color:#f3ead7;border-radius:8px;padding:12px 14px;overflow-x:auto}
+  .muted{color:var(--muted)}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
   .step{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
   .step b{display:block;margin-bottom:4px}
-  code.inline{background:var(--code);color:#f3ead7;border-radius:5px;padding:1px 6px;font-size:.88em}
-  footer{margin-top:44px;color:var(--muted);font-size:.9rem;border-top:1px solid var(--line);padding-top:16px}
+  footer{margin-top:40px;color:var(--muted);font-size:.9rem;border-top:1px solid var(--line);padding-top:16px}
 </style>
 </head>
 <body>
@@ -48,61 +52,148 @@
 <header>
   <h1>Fiction Studio</h1>
   <p class="sub">AI-assisted fiction writing — ABDCE storyboard, character sketches,
-     places, themes, objects, and one-click AI drafts. Built for the
-     &ldquo;North Carolina, USA Chapter&rdquo; LibreTools effort by the Omdena community.</p>
+    places, themes, objects, media attachments, one-click AI drafts, and a story
+    report. Built for the “North Carolina, USA Chapter” LibreTools effort by the
+    Omdena community. Runs on <strong>Windows</strong>, <strong>Linux</strong>, and
+    <strong>Chromebooks (Crostini)</strong>, with no account and no telemetry.</p>
 </header>
 
 <div class="card">
-  <h2 style="margin-top:0">Install on a Chromebook (Crostini) or any Linux</h2>
-  <p>Open the Chromebook&rsquo;s Linux terminal (<strong>Crostini</strong>: press
-     <code class="inline">Ctrl+Alt+T</code>, type <code class="inline">shell</code>, then
-     <strong>Enter</strong>) and run:</p>
+  <h2 style="margin-top:0">Install</h2>
+
+  <h3>Windows</h3>
+  <ol>
+    <li>Install <a href="https://www.python.org/downloads/">Python 3.10+</a> from
+      python.org and check <strong>“Add python.exe to PATH”</strong> on the first
+      installer screen.</li>
+    <li>On the GitHub page click <strong>Code → Download ZIP</strong>, then
+      extract the ZIP. Go into the extracted <code>fictiontools</code> folder.</li>
+    <li>Double-click <strong><code>launch_fictiontools.bat</code></strong>. It
+      starts the local server and opens Fiction Studio. If double-clicking does
+      nothing, run it from Command Prompt. If you see
+      “pythonw was not found on PATH”, Python is not on PATH — reinstall it with
+      the option above.</li>
+    <li>The server binds to <code>127.0.0.1</code> only, so no port forwarding or
+      firewall change is needed.</li>
+  </ol>
+  <p class="muted">Data: <code>%USERPROFILE%\Documents\FictionTools</code>.
+    Optional Writer plugin: install LibreOffice Writer, run
+    <code>windows_setup.bat</code>, import <code>MyDialog.xdl</code> via
+    Tools → Macros → Organize Dialogs, and run the
+    <code>scriptlocatepython</code> macro (set its Port to the server port in
+    <code>server_port.txt</code>, usually 8765). See the README for details.</p>
+
+  <h3>Linux / Chromebook (Crostini)</h3>
+  <p>Open the Linux terminal (<code>Ctrl+Alt+T</code>, type <code>shell</code>,
+    Enter) and run:</p>
   <div class="oneliner">
     <code id="cmd">curl -fsSL https://ludiusvox.github.io/libretools-fiction-tools/install.sh | bash</code>
     <button onclick="copyCmd()">Copy</button>
   </div>
-  <p style="color:var(--muted);margin-bottom:0">The script downloads the app from GitHub,
-     installs LibreOffice Writer + the Python UNO bridge, and sets up a
-     <code class="inline">fictiontools</code> command and app-launcher shortcut.
-     Add <code class="inline">--web-only</code> to skip the LibreOffice step.</p>
+  <p class="muted" style="margin-bottom:0">That downloads the repo from GitHub,
+    installs LibreOffice Writer + the Python UNO bridge, and sets up a
+    <code>fictiontools</code> command and app-launcher shortcut. Add
+    <code>--web-only</code> to skip LibreOffice. Re-run the same command to
+    update — it refreshes app files and never touches your story data. Run
+    <code>fictiontools</code> or open the app-launcher shortcut. Data:
+    <code>~/Documents/FictionTools</code>.</p>
 </div>
 
-<h2>Connect your AI provider</h2>
+<div class="card">
+  <h2 style="margin-top:0">Connect the AI</h2>
+  <p>Open the app’s <strong>Settings</strong> (⚙):</p>
+  <ul>
+    <li><strong>AI API base URL</strong> — e.g.
+      <code>https://inference-api.nousresearch.com/v1</code> for Nous/Hermes
+      (<code>/v1</code> is added automatically if you leave it off).</li>
+    <li><strong>AI API key</strong> — your key from the provider’s dashboard
+      (e.g. <a href="https://portal.nousresearch.com">portal.nousresearch.com</a>).</li>
+    <li><strong>Model</strong> — e.g. <code>Hermes-4.3-36B</code>.</li>
+  </ul>
+  <p>Leave the base URL empty to use a local <a href="https://lmstudio.ai">LM Studio</a>
+    instead. The API key is stored only in your local settings file and is never
+    committed. The optional LibreOffice plugin points at the Fiction Studio port
+    (usually 8765) and the server forwards to whichever provider is configured.</p>
+</div>
+
+<div class="card">
+  <h2 style="margin-top:0">Back up &amp; restore the database</h2>
+  <ul>
+    <li><strong>Save database</strong> (top bar) downloads one JSON file with
+      <em>every</em> project, all six collections, per-project settings, and the
+      global theme. Keep it in cloud storage or a backup folder; keep several
+      dated copies.</li>
+    <li>The <strong>AI API key is not included</strong> in a backup and is not
+      restored, so a cloud file cannot leak it.</li>
+    <li><strong>Image/audio/video attachments are not in the JSON backup.</strong>
+      They live in this browser’s local storage (IndexedDB), per project. Restore
+      keeps what is already in this browser; clearing the site’s data deletes
+      them. Use the same browser/profile to keep attachments.</li>
+    <li><strong>Restore</strong> replaces the whole database after a confirmation:
+      projects not in the backup are deleted, and unsaved changes in the open
+      window are lost. The confirmation lists the projects that will be loaded.
+      Malformed files are rejected without changing your data.</li>
+  </ul>
+</div>
+
 <div class="grid">
-  <div class="step"><b>1. Get a key</b>Create an account at
-    <a href="https://portal.nousresearch.com">portal.nousresearch.com</a>, add credits,
-    and generate an API key.</div>
-  <div class="step"><b>2. Settings</b>In Fiction Studio open Settings and set
-    API base URL <code class="inline">https://inference-api.nousresearch.com/v1</code>,
-    paste your key, and pick a model (e.g. <code class="inline">Hermes-4.3-36B</code>).</div>
-  <div class="step"><b>3. Or stay local</b>Leave the base URL empty to use
-    <a href="https://lmstudio.ai">LM Studio</a> on the same machine — the app
-    keeps working exactly as before.</div>
+  <div class="step"><b>ABDCE storyboard</b>Drag-and-drop chapter cards with
+    Action, Background, Development, Climax, and Ending; per-field AI drafts.</div>
+  <div class="step"><b>Characters, places, themes, objects</b>Searchable cards
+    with image/audio/video attachments.</div>
+  <div class="step"><b>Story Report</b>A developmental-editor pass over your whole
+    story bible.</div>
+  <div class="step"><b>Multi-project</b>Each story gets its own database; switch
+    from the top bar.</div>
+  <div class="step"><b>Database backup/restore</b>One-click download and restore
+    from the top bar.</div>
+  <div class="step"><b>LibreOffice Writer plugin</b>Optional original dialog
+    pipeline, wired to the same AI provider.</div>
 </div>
 
-<h2>What you get</h2>
-<ul>
-  <li><strong>ABDCE storyboard</strong> — drag-and-drop chapter cards (Action, Background,
-      Development, Climax, Ending), per-field AI drafts</li>
-  <li><strong>Character sketches, places, themes, objects</strong> — searchable collections
-      with media attachments</li>
-  <li><strong>Story Report</strong> — a developmental-editor pass over your whole story bible</li>
-  <li><strong>Multi-project</strong> — each story gets its own database</li>
-  <li><strong>Database backup</strong> — <em>💾 Save database</em> in the top bar downloads every project as one JSON file for cloud or folder storage; restore replaces the whole database from that file (your AI API key is never included)</li>
-  <li><strong>LibreOffice Writer plugin</strong> — the original LibreTools dialog pipeline (Windows and Linux)</li>
-</ul>
+<div class="card">
+  <h2 style="margin-top:0">Data &amp; troubleshooting</h2>
+  <ul>
+    <li><strong>Data locations:</strong> Windows
+      <code>%USERPROFILE%\Documents\FictionTools</code>; Linux/Chromebook
+      <code>~/Documents/FictionTools</code>. Inside: <code>projects.json</code>,
+      <code>projects/&lt;id&gt;/*.json</code>, <code>settings.json</code>, and
+      <code>server_port.txt</code>.</li>
+    <li><strong>App won’t open / server won’t start:</strong> another copy may be
+      running. The server picks the next free port from 8765 upward and rewrites
+      <code>server_port.txt</code>; close extra copies or check ports 8765–8784.
+      On Windows, run the launcher from Command Prompt if double-clicking fails.</li>
+    <li><strong>AI errors:</strong> check the base URL, key, and model. For a
+      remote API confirm the key is active and has credits; for LM Studio confirm
+      the local server is running.</li>
+    <li><strong>Restore looks wrong:</strong> it replaces the database — restore
+      the newest backup containing the projects you need. The confirmation lists
+      what will be loaded.</li>
+    <li><strong>Missing attachments:</strong> they are browser storage, not part
+      of the JSON backup. Use the same browser/profile or export them separately.</li>
+    <li><strong>Invalid backup file:</strong> Restore only accepts a Fiction Studio
+      database JSON (the one Save database produced); malformed files are rejected
+      without changing your data.</li>
+  </ul>
+  <p class="muted">Uninstall: stop the app and delete the app installation (the
+    extracted folder on Windows, or <code>~/.local/share/fictiontools</code> and
+    the <code>fictiontools</code> launcher on Linux). Story data in
+    <code>Documents/FictionTools</code> is separate — delete that folder only if
+    you also want to remove your stories. Downloaded backups are your own files.</p>
+</div>
 
 <h2>Links</h2>
 <ul>
   <li>Source: <a href="https://github.com/ludiusvox/libretools-fiction-tools">github.com/ludiusvox/libretools-fiction-tools</a></li>
+  <li>README (Markdown): <a href="https://github.com/ludiusvox/libretools-fiction-tools/blob/main/README.md">README.md</a></li>
   <li>Original repo (DagsHub): <a href="https://dagshub.com/ludiusvox/NorthCarolinaUSAChapter_LibreToolsAIAssistantPlugin_AdditionalFictionTools">dagshub.com/ludiusvox</a></li>
   <li>Omdena chapter install docs: <a href="https://omdenaai.github.io/Omdena-NorthCarolina-Libretools/">omdenaai.github.io</a></li>
 </ul>
 
 <footer>
   Your stories stay on your machine — data lives in
-  <code class="inline">~/Documents/FictionTools</code> and the API key is stored only in
-  your local settings file. No telemetry, no account required.
+  <code>Documents/FictionTools</code> and the API key is stored only in your local
+  settings file. No telemetry, no account required.
 </footer>
 
 </div>

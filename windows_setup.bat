@@ -1,41 +1,53 @@
 @echo off
-:: Check if the script is running with administrator privileges
-net session >nul 2>&1
-if %errorLevel% neq 0 (
-    echo Requesting administrator privileges...
-    :: Relaunch the script with administrator rights
-    powershell -Command "Start-Process cmd -ArgumentList '/c, %~f0 %*' -Verb RunAs"
-    exit /b
+setlocal
+cd /d "%~dp0"
+
+set "SOURCE_SCRIPT=%~dp0scriptlocatepython.py"
+set "SOURCE_DIALOG=%~dp0MyDialog.xdl"
+set "LO_PROFILE=%APPDATA%\LibreOffice\4\user"
+set "DEST_DIR=%LO_PROFILE%\Scripts\python"
+
+echo Installing the Fiction Studio Writer plugin...
+echo.
+
+if not exist "%SOURCE_SCRIPT%" (
+  echo Error: scriptlocatepython.py was not found next to this file.
+  echo Run this script from the folder that contains it.
+  pause
+  exit /b 1
 )
 
-:: Hard-coded source and destination paths
-set "source_path=%~dp0scriptlocatepython.py"
-set "destination_path=C:\Program Files\LibreOffice\share\Scripts\python"
-
-:: Check if source file exists
-if not exist "%source_path%" (
-    echo Error: Source file "%source_path%" does not exist.
-    pause
-    exit /b
+if not exist "%LO_PROFILE%" (
+  echo Error: LibreOffice user profile not found at "%LO_PROFILE%".
+  echo Install LibreOffice Writer first, then run this script again.
+  pause
+  exit /b 1
 )
 
-:: Check if destination path exists
-if not exist "%destination_path%" (
-    echo Error: Destination path "%destination_path%" does not exist.
-    pause
-    exit /b
+if not exist "%DEST_DIR%" mkdir "%DEST_DIR%"
+
+copy /Y "%SOURCE_SCRIPT%" "%DEST_DIR%" >nul
+if errorlevel 1 (
+  echo Error: could not copy the macro to "%DEST_DIR%".
+  pause
+  exit /b 1
 )
 
-:: Copy the file
-copy "%source_path%" "%destination_path%"
-if %errorLevel% equ 0 (
-    echo File "%source_path%" successfully copied to "%destination_path%".
-) else (
-    echo Error: Failed to copy the file.
-)
+if exist "%SOURCE_DIALOG%" copy /Y "%SOURCE_DIALOG%" "%LO_PROFILE%\MyDialog.xdl" >nul
 
+echo Copied scriptlocatepython.py to:
+echo   %DEST_DIR%
+if exist "%LO_PROFILE%\MyDialog.xdl" (
+  echo Copied MyDialog.xdl to:
+  echo   %LO_PROFILE%\MyDialog.xdl
+)
+echo.
+echo Next steps in LibreOffice Writer:
+echo   1. Tools ^> Macros ^> Organize Dialogs ^> Libraries ^> Edit ^> File ^> Import Dialog
+echo   2. Choose MyDialog.xdl and import it.
+echo   3. Tools ^> Macros ^> Organize Macros ^> Python, run scriptlocatepython,
+echo      and set its Port field to the Fiction Studio port in
+echo      Documents\FictionTools\data\server_port.txt (usually 8765).
+echo.
+echo Start Fiction Studio first so the macro can reach it.
 pause
-
-
-# Pause to keep terminal open
-read -p "Press any key to exit..."

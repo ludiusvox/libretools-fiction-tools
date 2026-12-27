@@ -487,7 +487,18 @@ body { display: flex; flex-direction: column; }
 .modal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .modal-head h2 { margin: 0; font-size: 1.05rem; flex: 1 1 auto; }
 .modal-tools { display: flex; gap: 8px; align-items: center; }
-.modal .sketch { overflow-y: auto; padding-right: 6px; }
+.modal .sketch { overflow-y: auto; padding: 0 6px 16px 0; }
+
+/* ---------- help modal ---------- */
+.help-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px 24px; }
+.help-section h3 { font-size: 0.98rem; margin: 0 0 6px; }
+.help-section p { font-size: 0.88rem; margin: 6px 0; }
+.help-section ul { margin: 6px 0 0; padding-left: 18px; font-size: 0.88rem; }
+.help-section li { margin: 4px 0; }
+.help-section code { font-size: 0.85em; background: var(--code); color: #f3ead7; border-radius: 4px; padding: 1px 5px; }
+.help-section pre { margin: 8px 0; padding: 10px 12px; overflow-x: auto; background: var(--code); color: #f3ead7; border-radius: 6px; }
+.help-section pre code { background: none; color: inherit; padding: 0; }
+.help-section a { color: var(--accent); }
 
 /* ---------- toast ---------- */
 .toast {

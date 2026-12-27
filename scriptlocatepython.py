@@ -58,8 +58,22 @@ def write_to_desktop(filename, content):
 # The dialog's "Open Fiction Studio" button (and the auto-launch on dialog
 # open) start the local Fiction Studio web app if needed and open it.
 if IS_WINDOWS:
-    FICTIONTOOLS_DIR = r"C:\repositories\NorthCarolinaUSAChapter_LibreToolsAIAssistantPlugin_AdditionalFictionTools\fictiontools"
-    FICTIONTOOLS_LAUNCHER = os.path.join(FICTIONTOOLS_DIR, "launch_fictiontools.bat")
+    # Find the launcher in the usual places; set FICTIONTOOLS_DIR if the app
+    # lives somewhere else (for example C:\FictionTools\fictiontools).
+    _win_candidates = [
+        os.environ.get("FICTIONTOOLS_DIR"),
+        os.path.join(os.path.expanduser("~"), "FictionTools"),
+        os.path.join(os.path.expanduser("~"), "FictionTools", "fictiontools"),
+        r"C:\FictionTools\fictiontools",
+        r"C:\repositories\NorthCarolinaUSAChapter_LibreToolsAIAssistantPlugin_AdditionalFictionTools\fictiontools",
+    ]
+    FICTIONTOOLS_DIR = next(
+        (p for p in _win_candidates
+         if p and os.path.exists(os.path.join(p, "launch_fictiontools.bat"))),
+        "",
+    )
+    FICTIONTOOLS_LAUNCHER = (os.path.join(FICTIONTOOLS_DIR, "launch_fictiontools.bat")
+                             if FICTIONTOOLS_DIR else "")
 else:
     # Linux/Crostini: chromebook/install.sh puts the app in
     # ~/.local/share/fictiontools and the launcher in ~/.local/bin.
