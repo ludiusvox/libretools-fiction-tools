@@ -33,7 +33,7 @@ install it first if needed):
 ```bat
 curl.exe -L -o "%TEMP%\FictionStudio.zip" https://github.com/ludiusvox/libretools-fiction-tools/archive/refs/heads/main.zip
 powershell -NoProfile -Command "Expand-Archive -Force '%TEMP%\FictionStudio.zip' '%TEMP%\FictionStudio'"
-start "" "%TEMP%\FictionStudio\libretools-fiction-tools-main\fictiontools\launch_fictiontools.bat"
+cmd /c start "" "%TEMP%\FictionStudio\libretools-fiction-tools-main\fictiontools\launch_fictiontools.bat"
 ```
 
 This downloads the main branch to `%TEMP%` and launches it — good for a quick
