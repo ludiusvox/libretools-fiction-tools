@@ -441,7 +441,7 @@ function scheduleSave(collection, item) {
         if (k in item && item[k] !== snapshot[k]) continue;
         live[k] = res.item[k];
       }
-      if (collection === "characters") renderRail();
+      if (collection in RAIL_TABS) renderRail();
     } catch (e) {
       toast("Save failed: " + e.message, true);
     }
@@ -453,6 +453,7 @@ async function deleteItem(collection, id) {
     await api("delete", { collection, id });
     state[collection] = state[collection].filter((x) => x.id !== id);
     habit.wordsDirty = true;
+    if (collection in RAIL_TABS) renderRail();
   } catch (e) {
     toast("Delete failed: " + e.message, true);
   }
@@ -816,8 +817,11 @@ function renderRail() {
   const q = (search.value || "").trim().toLowerCase();
   const list = $("#charList");
   list.innerHTML = "";
-  for (const it of cfg.items()) {
-    if (q && !((it.label || "").toLowerCase().includes(q) || (it.sub || "").toLowerCase().includes(q))) continue;
+
+  const matches = (it) =>
+    !q || ((it.label || "").toLowerCase().includes(q) || (it.sub || "").toLowerCase().includes(q));
+
+  const makeItem = (it) => {
     const li = document.createElement("li");
     li.dataset.id = it.id;
     li.classList.toggle("selected", !!it.selected);
@@ -825,9 +829,46 @@ function renderRail() {
       '<span class="swatch"></span><span class="cname">' + esc(it.label) + "</span>" +
       (it.sub ? '<span class="role">' + esc(it.sub) + "</span>" : "");
     li.addEventListener("click", () => cfg.pick(it.id));
-    list.appendChild(li);
+    return li;
+  };
+
+  if (state.tab === "storyboard") {
+    const visible = state.chapters
+      .map((c) => ({
+        c,
+        label: (c.number ? c.number + ". " : "") + (c.title || "(untitled)"),
+        sub: c.status || "",
+      }))
+      .filter(matches);
+    for (const act of ACTS) {
+      const items = visible.filter((it) => chapterAct(it.c) === act);
+      if (!items.length) continue;
+      const head = document.createElement("li");
+      head.className = "rail-group";
+      head.textContent = "Act " + act;
+      list.appendChild(head);
+      for (const it of items) {
+        list.appendChild(makeItem({ id: it.c.id, label: it.label, sub: it.sub, selected: false }));
+      }
+    }
+    if (!visible.length && state.chapters.length) {
+      const li = document.createElement("li");
+      li.className = "hint";
+      li.textContent = "No chapters match";
+      list.appendChild(li);
+    }
+  } else {
+    for (const it of cfg.items()) {
+      if (!matches(it)) continue;
+      list.appendChild(makeItem(it));
+    }
   }
-  $("#railFoot").textContent = cfg.count();
+
+  const actCount = ACTS.filter((a) => state.chapters.some((c) => chapterAct(c) === a)).length;
+  $("#railFoot").textContent =
+    state.tab === "storyboard"
+      ? state.chapters.length + " chapter(s) · " + actCount + " act(s)"
+      : cfg.count();
   updateAttachmentBadges();
 }
 
@@ -977,13 +1018,35 @@ async function deleteSelectedCharacter() {
 
 // ----------------------------------------------------------- storyboard ----
 
+const ACTS = [1, 2, 3];
+function chapterAct(ch) {
+  const a = Number(ch.act);
+  return ACTS.includes(a) ? a : 1;
+}
+
 function renderBoard() {
   const board = $("#chapterBoard");
   board.innerHTML = "";
   const chapters = state.chapters; // already in saved order
   $("#boardEmpty").classList.toggle("hidden", chapters.length > 0);
 
-  chapters.forEach((ch, idx) => {
+  // Group by act, keeping saved order inside each act.
+  const byAct = { 1: [], 2: [], 3: [] };
+  for (const ch of chapters) byAct[chapterAct(ch)].push(ch);
+  const ordered = [];
+  for (const act of ACTS) for (const ch of byAct[act]) ordered.push(ch);
+
+  let lastAct = null;
+  ordered.forEach((ch, idx) => {
+    const act = chapterAct(ch);
+    if (act !== lastAct) {
+      const band = document.createElement("div");
+      band.className = "act-band";
+      band.innerHTML = '<span class="act-label">Act ' + act + '</span>' +
+        '<span class="act-count">' + byAct[act].length + ' chapter' + (byAct[act].length === 1 ? '' : 's') + '</span>';
+      board.appendChild(band);
+      lastAct = act;
+    }
     const card = document.createElement("div");
     card.className = "chapter-card";
     card.draggable = true;
@@ -1060,6 +1123,7 @@ function commitBoardOrder() {
   const byId = Object.fromEntries(state.chapters.map((c) => [c.id, c]));
   state.chapters = order.map((id) => byId[id]).filter(Boolean);
   renderBoard();
+  renderRail();
   api("reorder", { collection: "chapters", order }).catch((e) =>
     toast("Reorder failed: " + e.message, true));
 }
@@ -1071,6 +1135,7 @@ function moveChapterByKeyboard(id, dir) {
   if (i < 0 || j < 0 || j >= arr.length) return;
   const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
   renderBoard();
+  renderRail();
   const card = $('.chapter-card[data-id="' + id + '"]');
   if (card) card.focus();
   api("reorder", { collection: "chapters", order: arr.map((c) => c.id) }).catch(() => {});
@@ -1127,6 +1192,26 @@ function renderChapterModal() {
   });
   statusField.appendChild(statusSel);
   meta.appendChild(statusField);
+
+  const actField = document.createElement("div");
+  actField.className = "field";
+  actField.innerHTML = "<label>Act</label>";
+  const actSel = document.createElement("select");
+  for (const a of ACTS) {
+    const o = document.createElement("option");
+    o.value = String(a);
+    o.textContent = "Act " + a;
+    actSel.appendChild(o);
+  }
+  actSel.value = String(chapterAct(ch));
+  actSel.addEventListener("change", () => {
+    ch.act = Number(actSel.value);
+    scheduleSave("chapters", ch);
+    renderBoard();
+    renderRail();
+  });
+  actField.appendChild(actSel);
+  meta.appendChild(actField);
 
   const colorField = document.createElement("div");
   colorField.className = "field";
@@ -1195,12 +1280,20 @@ function closeChapterModal() {
 
 async function newChapter() {
   try {
+    const last = state.chapters[state.chapters.length - 1];
     const res = await api("upsert", {
       collection: "chapters",
-      item: { title: "", status: "planned", number: state.chapters.length + 1, body: "" },
+      item: {
+        title: "",
+        status: "planned",
+        number: state.chapters.length + 1,
+        body: "",
+        act: last ? chapterAct(last) : 1,
+      },
     });
     state.chapters.push(res.item);
     renderBoard();
+    renderRail();
     openChapterModal(res.item.id);
   } catch (e) {
     toast("Could not create chapter: " + e.message, true);
@@ -1266,6 +1359,7 @@ async function newPlace() {
     state.sel.placeId = res.item.id;
     renderPlaceList();
     renderPlaceForm();
+    renderRail();
   } catch (e) {
     toast("Could not create place: " + e.message, true);
   }
@@ -1330,6 +1424,7 @@ async function newTheme() {
     state.sel.themeId = res.item.id;
     renderThemeList();
     renderThemeForm();
+    renderRail();
   } catch (e) {
     toast("Could not create theme: " + e.message, true);
   }
@@ -1396,6 +1491,7 @@ async function newObject() {
     state.sel.objectId = res.item.id;
     renderObjectList();
     renderObjectForm();
+    renderRail();
   } catch (e) {
     toast("Could not create object: " + e.message, true);
   }

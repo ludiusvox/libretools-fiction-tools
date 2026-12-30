@@ -230,6 +230,19 @@ body.no-rail #rail { display: none; }
 #charList li .cname { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #charList li .role { font-size: 0.75rem; color: var(--muted); }
 
+#charList li.rail-group {
+  display: block;
+  padding: 12px 10px 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  cursor: default;
+}
+#charList li.rail-group:first-child { padding-top: 2px; }
+#charList li.rail-group + li.rail-group { margin-top: 6px; }
+
 .rail-foot { padding: 8px 10px; font-size: 0.75rem; color: var(--muted); border-top: 1px solid var(--line); }
 
 #main { flex: 1 1 auto; min-width: 0; display: flex; min-height: 0; }
@@ -276,6 +289,23 @@ body.no-rail #rail { display: none; }
   align-content: flex-start;
   min-height: 120px;
 }
+
+.act-band {
+  flex: 0 0 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 16px 0 2px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.act-band:first-child { margin-top: 0; }
+.act-label { color: var(--ink); font-weight: 700; }
+.act-count { margin-left: auto; letter-spacing: 0; text-transform: none; }
 
 .chapter-card {
   width: 210px;
