@@ -840,12 +840,12 @@ function renderRail() {
         sub: c.status || "",
       }))
       .filter(matches);
-    for (const act of ACTS) {
+    for (const act of chapterActs()) {
       const items = visible.filter((it) => chapterAct(it.c) === act);
       if (!items.length) continue;
       const head = document.createElement("li");
       head.className = "rail-group";
-      head.textContent = "Act " + act;
+      head.textContent = actLabel(act);
       list.appendChild(head);
       for (const it of items) {
         list.appendChild(makeItem({ id: it.c.id, label: it.label, sub: it.sub, selected: false }));
@@ -864,11 +864,12 @@ function renderRail() {
     }
   }
 
-  const actCount = ACTS.filter((a) => state.chapters.some((c) => chapterAct(c) === a)).length;
-  $("#railFoot").textContent =
-    state.tab === "storyboard"
-      ? state.chapters.length + " chapter(s) · " + actCount + " act(s)"
-      : cfg.count();
+  const assignedActs = new Set(state.chapters.map((c) => chapterAct(c)).filter((a) => a > 0));
+  const unassigned = state.chapters.filter((c) => chapterAct(c) === 0).length;
+  let foot = state.chapters.length + " chapter(s)";
+  if (assignedActs.size) foot += " · " + assignedActs.size + " act(s)";
+  if (unassigned) foot += " · " + unassigned + " unassigned";
+  $("#railFoot").textContent = state.tab === "storyboard" ? foot : cfg.count();
   updateAttachmentBadges();
 }
 
@@ -1018,10 +1019,25 @@ async function deleteSelectedCharacter() {
 
 // ----------------------------------------------------------- storyboard ----
 
-const ACTS = [1, 2, 3];
+const MAX_ACT = 9;
 function chapterAct(ch) {
   const a = Number(ch.act);
-  return ACTS.includes(a) ? a : 1;
+  return Number.isInteger(a) && a >= 0 ? a : 0;
+}
+function chapterActs() {
+  const acts = [...new Set(state.chapters.map(chapterAct))].filter((a) => a > 0).sort((a, b) => a - b);
+  if (state.chapters.some((c) => chapterAct(c) === 0)) acts.push(0);
+  return acts;
+}
+function actLabel(act) {
+  return act === 0 ? "Unassigned" : "Act " + act;
+}
+function chapterActOptions() {
+  const highest = state.chapters.reduce((m, c) => Math.max(m, chapterAct(c)), 0);
+  const max = Math.max(MAX_ACT, highest + 1);
+  const opts = [0];
+  for (let a = 1; a <= max; a++) opts.push(a);
+  return opts;
 }
 
 function renderBoard() {
@@ -1030,11 +1046,14 @@ function renderBoard() {
   const chapters = state.chapters; // already in saved order
   $("#boardEmpty").classList.toggle("hidden", chapters.length > 0);
 
-  // Group by act, keeping saved order inside each act.
-  const byAct = { 1: [], 2: [], 3: [] };
-  for (const ch of chapters) byAct[chapterAct(ch)].push(ch);
+  // Group by act, keeping saved order inside each act. Unassigned goes last.
+  const byAct = {};
+  for (const ch of chapters) {
+    const act = chapterAct(ch);
+    (byAct[act] = byAct[act] || []).push(ch);
+  }
   const ordered = [];
-  for (const act of ACTS) for (const ch of byAct[act]) ordered.push(ch);
+  for (const act of chapterActs()) for (const ch of byAct[act]) ordered.push(ch);
 
   let lastAct = null;
   ordered.forEach((ch, idx) => {
@@ -1042,7 +1061,7 @@ function renderBoard() {
     if (act !== lastAct) {
       const band = document.createElement("div");
       band.className = "act-band";
-      band.innerHTML = '<span class="act-label">Act ' + act + '</span>' +
+      band.innerHTML = '<span class="act-label">' + actLabel(act) + '</span>' +
         '<span class="act-count">' + byAct[act].length + ' chapter' + (byAct[act].length === 1 ? '' : 's') + '</span>';
       board.appendChild(band);
       lastAct = act;
@@ -1197,10 +1216,10 @@ function renderChapterModal() {
   actField.className = "field";
   actField.innerHTML = "<label>Act</label>";
   const actSel = document.createElement("select");
-  for (const a of ACTS) {
+  for (const a of chapterActOptions()) {
     const o = document.createElement("option");
     o.value = String(a);
-    o.textContent = "Act " + a;
+    o.textContent = a === 0 ? "Unassigned" : "Act " + a;
     actSel.appendChild(o);
   }
   actSel.value = String(chapterAct(ch));
@@ -1280,7 +1299,6 @@ function closeChapterModal() {
 
 async function newChapter() {
   try {
-    const last = state.chapters[state.chapters.length - 1];
     const res = await api("upsert", {
       collection: "chapters",
       item: {
@@ -1288,7 +1306,7 @@ async function newChapter() {
         status: "planned",
         number: state.chapters.length + 1,
         body: "",
-        act: last ? chapterAct(last) : 1,
+        act: 0,
       },
     });
     state.chapters.push(res.item);
