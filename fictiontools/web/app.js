@@ -479,6 +479,11 @@ function truncate(s, n) {
   return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
+function wordCount(s) {
+  const t = String(s == null ? "" : s).trim();
+  return t ? t.split(/\s+/).length : 0;
+}
+
 async function generate(prompt, maxTokens, system) {
   const res = await api("generate", { prompt, system: system || AI_SYSTEM, max_tokens: maxTokens || 900 });
   if (!res.ok) throw new Error(res.error || "generation failed");
@@ -1078,6 +1083,7 @@ function renderBoard() {
         esc(f.letter + " — " + f.label) + '">' + f.letter + "</span>";
     }).join("");
 
+    const words = wordCount(ch.body);
     const color = ch.color || CARD_COLORS[idx % CARD_COLORS.length];
     card.innerHTML =
       '<div class="card-top">' +
@@ -1086,7 +1092,8 @@ function renderBoard() {
         '<span class="card-color" style="background:' + esc(color) + '"></span>' +
       "</div>" +
       "<h3>" + esc(ch.title || "(untitled chapter)") + "</h3>" +
-      '<div class="abdce-dots">' + dots + "</div>";
+      '<div class="abdce-dots">' + dots + "</div>" +
+      '<div class="card-words">' + words + ' word' + (words === 1 ? "" : "s") + "</div>";
 
     // drag & drop
     card.addEventListener("dragstart", (e) => {
@@ -1274,6 +1281,15 @@ function renderChapterModal() {
     placeholder: "Write or paste the raw chapter body here…",
   }, ch, null);
   bodyField.classList.add("chapter-body-field");
+  const bodyCount = document.createElement("div");
+  bodyCount.className = "field-hint";
+  const bodyText = bodyField.querySelector("textarea");
+  const updateBodyCount = () => {
+    bodyCount.textContent = "Words: " + wordCount(bodyText.value);
+  };
+  bodyText.addEventListener("input", updateBodyCount);
+  updateBodyCount();
+  bodyField.appendChild(bodyCount);
   form.appendChild(bodyField);
 
   // notes
